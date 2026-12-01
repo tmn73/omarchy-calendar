@@ -142,6 +142,7 @@ def run(client, cfg, now, out_path, local_tz):
             print(hint, file=sys.stderr)
         return EXIT_SYNC_FAILED
 
+    rows = config_module.drop_excluded_events(rows, cfg)
     rows.sort(key=normalize.row_order)
     # The panel offers edits only for these. Only when the user turned
     # writing on and the backend can write; otherwise the key is absent.

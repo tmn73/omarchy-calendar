@@ -74,6 +74,50 @@ class TestLoad(unittest.TestCase):
             self.assertIn("include", str(ctx.exception))
 
 
+class TestEventsExclude(unittest.TestCase):
+    ROWS = [
+        {"title": "Chemistry - 2"},
+        {"title": "Lab Helpers - 4"},
+        {"title": "Lunch duty"},
+        {"title": ""},
+    ]
+
+    def test_off_by_default(self):
+        self.assertEqual(config.DEFAULTS["events"], {"exclude": []})
+        self.assertEqual(config.drop_excluded_events(self.ROWS, config.DEFAULTS), self.ROWS)
+
+    def test_title_containing_the_text_is_left_out(self):
+        cfg = {"events": {"exclude": ["Lab Helpers"]}}
+        titles = [r["title"] for r in config.drop_excluded_events(self.ROWS, cfg)]
+        self.assertEqual(titles, ["Chemistry - 2", "Lunch duty", ""])
+
+    def test_case_spacing_and_curly_apostrophes_do_not_matter(self):
+        cfg = {"events": {"exclude": ["lab   HELPERS"]}}
+        titles = [r["title"] for r in config.drop_excluded_events(self.ROWS, cfg)]
+        self.assertNotIn("Lab Helpers - 4", titles)
+        rows = [{"title": "Chef\u2019s Table"}, {"title": "Chefs"}]
+        cfg = {"events": {"exclude": ["chef's table"]}}
+        self.assertEqual(config.drop_excluded_events(rows, cfg), [{"title": "Chefs"}])
+
+    def test_blank_text_hides_nothing(self):
+        cfg = {"events": {"exclude": ["", "   "]}}
+        self.assertEqual(config.drop_excluded_events(self.ROWS, cfg), self.ROWS)
+
+    def test_a_string_instead_of_a_list_raises_config_error_naming_the_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "c.json"
+            path.write_text(json.dumps({"events": {"exclude": "Lunch duty"}}))
+            with self.assertRaises(config.ConfigError) as ctx:
+                config.load(path)
+            self.assertIn("events.exclude", str(ctx.exception))
+
+    def test_loaded_from_the_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "c.json"
+            path.write_text(json.dumps({"events": {"exclude": ["Lunch duty"]}}))
+            self.assertEqual(config.load(path)["events"]["exclude"], ["Lunch duty"])
+
+
 class TestSelectCalendars(unittest.TestCase):
     def test_empty_include_selects_all(self):
         selected = config.select_calendars(CALENDARS, config.DEFAULTS)
