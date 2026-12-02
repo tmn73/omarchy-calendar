@@ -7,8 +7,8 @@ client, no consent screen and no refresh token, just the URL. The trade is
 that it is read only, and Google refreshes the feed on its own schedule, so a
 change can take a while to show up.
 
-Any other https iCal feed (Nextcloud, Outlook, Fastmail, a webcal:// link)
-works the same way.
+Any other https iCal feed (Nextcloud, Outlook, Fastmail, an iCloud public
+calendar's webcal:// link) works the same way.
 
 Like eds, this emits Google event resources (see resources.py) rather than
 contract rows.
