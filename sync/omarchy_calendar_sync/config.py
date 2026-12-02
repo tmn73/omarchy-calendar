@@ -42,6 +42,11 @@ DEFAULTS = {
     # something else already keeps caldir up to date.
     "caldirPull": True,
     "calendars": {"include": [], "exclude": []},
+    # Events whose title contains any of these, ignoring case, are left out
+    # of the file. For entries that get in the way in a calendar you keep:
+    # a section that always meets alongside another, a feed's boilerplate.
+    # Hiding a whole calendar is calendars.exclude.
+    "events": {"exclude": []},
     "window": {"pastDays": 7, "futureDays": 60},
 }
 
@@ -68,6 +73,7 @@ def load(path=None):
     merged = _merge(copy.deepcopy(DEFAULTS), raw)
 
     _validate_calendars(merged.get("calendars"))
+    _validate_events(merged.get("events"))
 
     window = merged.get("window")
     if isinstance(window, dict):
@@ -97,11 +103,22 @@ def _merge(defaults, override):
 def _validate_calendars(calendars):
     """Reject a non-list include or exclude instead of silently misreading it."""
     if not isinstance(calendars, dict):
-        return
+        raise ConfigError('calendars must be an object like {"exclude": [...]}')
     for key in ("include", "exclude"):
         value = calendars.get(key)
         if value is not None and not isinstance(value, list):
             raise ConfigError(f"calendars.{key} must be a list")
+
+
+def _validate_events(events):
+    """events.exclude is a list of strings; anything else fails loudly."""
+    if not isinstance(events, dict):
+        raise ConfigError('events must be an object like {"exclude": [...]}')
+    value = events.get("exclude")
+    if value is None:
+        return
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ConfigError("events.exclude must be a list of strings")
 
 
 def _coerce_days(value, key):
@@ -133,6 +150,20 @@ def select_calendars(calendars, config):
             continue
         selected.append(calendar)
     return selected
+
+
+def _fold(text):
+    """Case, spacing and curly apostrophes don't matter when matching titles."""
+    return " ".join(str(text).replace("\u2019", "'").casefold().split())
+
+
+def drop_excluded_events(rows, config):
+    """Leave out rows whose title contains any events.exclude text."""
+    rules = config.get("events") or {}
+    needles = [_fold(text) for text in rules.get("exclude") or [] if str(text).strip()]
+    if not needles:
+        return rows
+    return [row for row in rows if not any(n in _fold(row.get("title") or "") for n in needles)]
 
 
 def window_bounds(config, now):

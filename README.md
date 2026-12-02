@@ -580,11 +580,18 @@ Sync behaviour lives in `~/.config/omarchy/calendar-sync.json`:
   "profile": "~/.config/gws-omarchy-calendar",
   "gwsPath": "/absolute/path/to/gws",
   "calendars": { "include": [], "exclude": [] },
+  "events": { "exclude": [] },
   "window": { "pastDays": 7, "futureDays": 60 }
 }
 ```
 
-`include: []` means all of them. Names and ids both match. `gwsPath` has to be
+`include: []` means all of them. Names and ids both match. `events.exclude`
+leaves out events whose title contains any of its texts, ignoring case, extra
+spaces and curly apostrophes, from every calendar: for entries that crowd the bar in a calendar you keep, such as
+a section that always meets alongside another (`["Lab Helpers"]`).
+They're dropped by the sync, so the bar, the panel and reminders never see
+them, events you create from the panel with a matching title included;
+take the text out and the next sync brings them back. `gwsPath` has to be
 absolute: a systemd user service does not inherit your shell's `PATH`, so a
 `gws` installed by bun, cargo or pipx is invisible to it under its bare name.
 
