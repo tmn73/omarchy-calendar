@@ -604,7 +604,11 @@ Sync behaviour lives in `~/.config/omarchy/calendar-sync.json`:
 }
 ```
 
-`include: []` means all of them. Names and ids both match. `events.exclude`
+`include: []` means all of them. Names and ids both match. With several
+Google accounts, a calendar's plain name or id matches it in every account
+that sees it. A calendar of an added account also matches as its name with
+the account in brackets, so `"Projects (work@example.com)"` hides only that
+account's copy. `events.exclude`
 leaves out events whose title contains any of its texts, ignoring case, extra
 spaces and curly apostrophes, from every calendar: for entries that crowd the bar in a calendar you keep, such as
 a section that always meets alongside another (`["Lab Helpers"]`).
@@ -659,7 +663,8 @@ systemctl --user list-timers omarchy-calendar-sync.timer
 | The panel says the calendar may be out of date | The file exists but `syncedAt` is old. Check the journal above |
 | An event shows up twice | Two of your calendars both carry it. Hide one in settings. The sync already drops exact duplicates by iCalUID and start time |
 | `The project ID you specified is already in use` during setup | Fixed in 0.1.1. Google Cloud project ids are unique across all of Google, and older versions hardcoded one. Update the plugin, or pass your own: `PROJECT_ID=something-unique sync/setup` |
-| Clicking an event opens your calendar but not the event | The link resolves only for the Google account the sync authenticated as. If your browser opens it in a profile signed into a different account, Google falls back to the calendar root. Route `google.com/calendar` to the profile holding that account |
+| Clicking an event opens your calendar but not the event | The link resolves only for the Google account that synced the event. The plugin asks Google for that account, but the browser profile that opens it has to be signed into it. Otherwise Google falls back to the calendar root. Sign into that account, or route `google.com/calendar` to the profile holding it |
+| One Google account's events are gone, and Settings says it did not sync | Its sign-in expired or was revoked. For an added account, choose **Calendars → Add Google account** and pick that account again. For your first account, run `sync/setup` again |
 | The Join button never appears | It only shows from 15 minutes before the start until 15 minutes after the end, and only when the event has a video link |
 | Events are off by a day | Report it. Timezone handling resolves a named IANA zone precisely to avoid this, and there is a regression test for daylight saving transitions |
 
