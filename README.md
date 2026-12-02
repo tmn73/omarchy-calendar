@@ -246,7 +246,8 @@ hand:
 ```
 
 Needs `python-icalendar` and `python-recurring-ical-events` (the setup installs
-them). Any https or webcal iCal feed works, not only Google's.
+them). Any https or webcal iCal feed works, not only Google's: an iCloud
+calendar shared as a public calendar works too, with no app-specific password.
 
 The trade: no creating or editing events, and Google refreshes the feed on its
 own schedule so a change can take a while to show up. The feed carries no link

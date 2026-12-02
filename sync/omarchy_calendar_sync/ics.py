@@ -7,8 +7,8 @@ client, no consent screen and no refresh token, just the URL. The trade is
 that it is read only, and Google refreshes the feed on its own schedule, so a
 change can take a while to show up.
 
-Any other https iCal feed (Nextcloud, Outlook, Fastmail, a webcal:// link)
-works the same way.
+Any other https iCal feed (Nextcloud, Outlook, Fastmail, an iCloud public
+calendar's webcal:// link) works the same way.
 
 Like eds, this emits Google event resources (see resources.py) rather than
 contract rows.
@@ -35,7 +35,9 @@ FETCH_TIMEOUT = 30
 # A feed carries no colour of its own, so each one takes the next of
 # Google's calendar colours, keeping two feeds apart on the grid.
 FEED_COLORS = ("#4285f4", "#f6bf26", "#33b679", "#e67c73", "#8e24aa", "#f4511e", "#039be5", "#7986cb")
-USER_AGENT = "omarchy-calendar-sync"
+# iCloud's public feeds (pNN-caldav.icloud.com/published/...) answer
+# 400 Bad Request to a non-browser User-Agent.
+USER_AGENT = "Mozilla/5.0"
 
 
 class IcsError(SyncError):
