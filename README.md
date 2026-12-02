@@ -32,7 +32,7 @@ time away for an event title would be a downgrade you pay for all day.
   column only opens when you click something
 - **Your layout.** Settings › Panel picks a preset or turns each block on
   or off: year progress, the shortcut legend (a keyboard icon beside the settings button), quick add, the next up card
-  and the upcoming days. Standard shows them all. Minimal is one narrow
+  and its progress bar, and the upcoming days. Standard shows them all. Minimal is one narrow
   column, the agenda under the calendar
 - **Nothing cut off.** Titles wrap instead of trailing off in an ellipsis
 - **Deadlines and tasks look like what they are.** Titles starting with

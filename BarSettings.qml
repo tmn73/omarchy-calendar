@@ -56,6 +56,17 @@ Column {
   readonly property var ring: Model.clockFormatRing(clockFormat, clockAltFormat, presets, customFormat)
   // The preview counts down from 5 minutes, or less with a shorter lead.
   readonly property int previewMinutes: Math.min(5, leadMinutes)
+  // What the progress choice adds after "Now", for a sample event with
+  // 18 minutes to go. The line itself has no words to preview.
+  readonly property int previewLeftMinutes: 18
+  readonly property string previewProgress: {
+    if (duringEvent === "firstMinutes") return ""
+    if (liveProgress === "left")
+      return " · " + Strings.trn(language, "bar.left", Model.spanCount(previewLeftMinutes), [Model.spanText(previewLeftMinutes, language)])
+    if (liveProgress === "ends")
+      return " · " + Strings.tr(language, "bar.ends", [Qt.formatDateTime(new Date(now.getTime() + previewLeftMinutes * 60000), "HH:mm")])
+    return ""
+  }
 
   function tr(key, args) {
     return Strings.tr(root.language, key, args)
@@ -391,7 +402,7 @@ Column {
       PreviewLine {
         visible: root.leadMinutes > 0
         when: root.tr(root.duringEvent === "firstMinutes" ? "settings.previewFirstMinutes" : "settings.previewDuring")
-        shows: root.tr("bar.live", [root.tr("settings.previewTitle")])
+        shows: root.tr("bar.live", [root.tr("settings.previewTitle")]) + root.previewProgress
         showsColor: Commons.Color.urgent
       }
 
@@ -468,9 +479,13 @@ Column {
     onChosen: function(value) { root.pick("nextDuringEvent", value) }
   }
 
-  Gap {}
+  Gap { visible: progressChoice.visible }
 
+  // The line only draws while the bar says "Now", so it needs a lead and
+  // an event that stays on screen until it ends.
   ChoiceGroup {
+    id: progressChoice
+    visible: root.leadMinutes > 0 && root.duringEvent !== "firstMinutes"
     foreground: root.foreground
     fontFamily: root.fontFamily
     label: root.tr("settings.liveProgress")

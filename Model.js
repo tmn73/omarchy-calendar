@@ -1359,10 +1359,13 @@ var AGENDA_PLACEMENTS = ["beside", "below"]
 var LAYOUT_PRESET_NAMES = ["minimal", "standard"]
 // Standard is the panel as it was before these settings existed, so a
 // missing key changes nothing for someone who never opened the menu.
+// Minimal has no showNowProgress: the progress bar lives on the next up
+// card, which Minimal turns off, and a key added to a preset later would
+// make a stored preset match no preset at all.
 var LAYOUT_PRESETS = {
   minimal: {
     agendaPlacement: "below", showYearProgress: false,
-    showShortcutLegend: false, showQuickAdd: false, showNextUp: false, showNowProgress: false, showUpcomingDays: false
+    showShortcutLegend: false, showQuickAdd: false, showNextUp: false, showUpcomingDays: false
   },
   standard: {
     agendaPlacement: "beside", showYearProgress: false,

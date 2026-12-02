@@ -77,3 +77,11 @@ test('layoutPresetName: names the preset a layout matches, or gives an empty str
   assert.equal(Model.layoutPresetName(custom), '')
 })
 
+test('layoutPresetName: a Minimal stored before showNowProgress existed still reads as Minimal', () => {
+  const stored = {
+    agendaPlacement: 'below', showYearProgress: false, showShortcutLegend: false,
+    showQuickAdd: false, showNextUp: false, showUpcomingDays: false
+  }
+  assert.equal(Model.layoutPresetName(Model.layoutFromSettings(stored)), 'minimal')
+})
+
