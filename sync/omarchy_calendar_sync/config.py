@@ -103,7 +103,7 @@ def _merge(defaults, override):
 def _validate_calendars(calendars):
     """Reject a non-list include or exclude instead of silently misreading it."""
     if not isinstance(calendars, dict):
-        return
+        raise ConfigError('calendars must be an object like {"exclude": [...]}')
     for key in ("include", "exclude"):
         value = calendars.get(key)
         if value is not None and not isinstance(value, list):
@@ -113,7 +113,7 @@ def _validate_calendars(calendars):
 def _validate_events(events):
     """events.exclude is a list of strings; anything else fails loudly."""
     if not isinstance(events, dict):
-        return
+        raise ConfigError('events must be an object like {"exclude": [...]}')
     value = events.get("exclude")
     if value is None:
         return

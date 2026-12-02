@@ -73,6 +73,14 @@ class TestLoad(unittest.TestCase):
                 config.load(path)
             self.assertIn("include", str(ctx.exception))
 
+    def test_calendars_as_a_list_raises_config_error_naming_the_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "c.json"
+            path.write_text(json.dumps({"calendars": ["Work"]}))
+            with self.assertRaises(config.ConfigError) as ctx:
+                config.load(path)
+            self.assertIn("calendars must be an object", str(ctx.exception))
+
 
 class TestEventsExclude(unittest.TestCase):
     ROWS = [
@@ -110,6 +118,15 @@ class TestEventsExclude(unittest.TestCase):
             with self.assertRaises(config.ConfigError) as ctx:
                 config.load(path)
             self.assertIn("events.exclude", str(ctx.exception))
+
+    def test_events_as_a_list_or_a_string_raises_config_error_naming_the_key(self):
+        for events in (["Lab Helpers"], "Lab"):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "c.json"
+                path.write_text(json.dumps({"events": events}))
+                with self.assertRaises(config.ConfigError) as ctx:
+                    config.load(path)
+                self.assertIn("events must be an object", str(ctx.exception))
 
     def test_loaded_from_the_file(self):
         with tempfile.TemporaryDirectory() as tmp:
