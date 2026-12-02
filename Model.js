@@ -611,27 +611,36 @@ function meetingUrlFor(event) {
   return event ? safeUrl(event.meetingUrl) : ""
 }
 
-// Give Meet the account that supplied this event, including for shared
-// calendars. Keep the invitation link itself available for copying.
-function meetingJoinUrlFor(event) {
-  var url = meetingUrlFor(event)
+// Point a Google link at the account that supplied this event, including
+// for shared calendars: the browser may be signed into several accounts.
+// `pattern` captures the address, the query and the fragment.
+function withGoogleAccount(url, event, pattern) {
   var account = text(event && event.googleAccount).trim()
-  var meet = url.match(/^(https:\/\/meet\.google\.com(?::443)?(?:\/[^?#]*)?)(?:\?([^#]*))?(#.*)?$/i)
-  if (!meet || !isValidEmail(account)) return url
+  var parts = url.match(pattern)
+  if (!parts || !isValidEmail(account)) return url
 
-  var params = (meet[2] || "").split("&").filter(function(param) {
+  var params = (parts[2] || "").split("&").filter(function(param) {
     var name = param.split("=", 1)[0]
     try { return name !== "" && decodeURIComponent(name).toLowerCase() !== "authuser" }
     catch (error) { return true }
   })
   params.push("authuser=" + encodeQuery(account))
-  return meet[1] + "?" + params.join("&") + (meet[3] || "")
+  return parts[1] + "?" + params.join("&") + (parts[3] || "")
+}
+
+// Keep the invitation link itself available for copying.
+function meetingJoinUrlFor(event) {
+  return withGoogleAccount(meetingUrlFor(event), event,
+    /^(https:\/\/meet\.google\.com(?::443)?(?:\/[^?#]*)?)(?:\?([^#]*))?(#.*)?$/i)
 }
 
 // The event's own page, used when there is nothing to join. Older files and
 // third-party writers have no such field, which is why this is never assumed.
+// A Google Calendar page opened in the wrong account falls back to the
+// calendar's front page, so it gets the same account hint as Meet.
 function eventUrlFor(event) {
-  return event ? safeUrl(event.eventUrl) : ""
+  return withGoogleAccount(event ? safeUrl(event.eventUrl) : "", event,
+    /^(https:\/\/(?:www\.google\.com\/calendar|calendar\.google\.com\/calendar)(?:\/[^?#]*)?)(?:\?([^#]*))?(#.*)?$/i)
 }
 
 var MEETING_HOSTS = [

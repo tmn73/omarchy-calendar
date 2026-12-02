@@ -393,6 +393,16 @@ test('isJoinableNow survives an unreadable or inverted time range', () => {
   assert.equal(Model.isJoinableNow(inverted, Date.parse('2026-08-10T09:05:00-05:00'), TKEY), true)
 })
 
+test('eventUrlFor gives a Google Calendar page the account that synced the event', () => {
+  const googleAccount = 'work@example.com'
+  const eventUrl = 'https://www.google.com/calendar/event?eid=abc'
+  assert.equal(Model.eventUrlFor({ eventUrl, googleAccount }), eventUrl + '&authuser=work%40example.com')
+  assert.equal(Model.eventUrlFor({ eventUrl: eventUrl + '&authuser=1', googleAccount }), eventUrl + '&authuser=work%40example.com')
+  assert.equal(Model.eventUrlFor({ eventUrl }), eventUrl)
+  const other = 'https://outlook.office.com/calendar/item/abc'
+  assert.equal(Model.eventUrlFor({ eventUrl: other, googleAccount }), other)
+})
+
 test('eventUrlFor mirrors meetingUrlFor and is https only', () => {
   assert.equal(Model.eventUrlFor({ eventUrl: 'https://calendar.google.com/e' }), 'https://calendar.google.com/e')
   assert.equal(Model.eventUrlFor({ eventUrl: 'http://calendar.google.com/e' }), '')
