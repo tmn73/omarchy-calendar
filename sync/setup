@@ -670,6 +670,13 @@ print("  backend set to gws")
 print("  gwsPath set to", gws_path)
 print("  profile set to", profile)
 print("  write set to", write)
+# An added account keeps the access it was granted when it signed in, so
+# turning writing on here leaves it read only until it signs in again.
+if write:
+    for account in current.get("googleAccounts") or []:
+        if isinstance(account, dict) and account.get("write") is not True:
+            print(f"  {account.get('email')} is read only: add it again from Google accounts"
+                  " in Calendar settings to edit its calendars")
 PYEOF
 
 exec {calendar_sign_in_lock}>&-
