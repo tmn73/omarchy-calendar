@@ -103,6 +103,31 @@ class TestRun(unittest.TestCase):
             run_quietly(FakeGws(), cfg, NOW, out, BOGOTA)
             self.assertEqual(json.loads(out.read_text())["events"], [])
 
+    def test_excluded_event_titles_are_left_out(self):
+        events = [
+            {
+                "id": "class",
+                "status": "confirmed",
+                "summary": "Chemistry - 2",
+                "start": {"dateTime": "2026-08-10T10:50:00-05:00"},
+                "end": {"dateTime": "2026-08-10T12:05:00-05:00"},
+            },
+            {
+                "id": "section",
+                "status": "confirmed",
+                "summary": "Lab Helpers - 4",
+                "start": {"dateTime": "2026-08-10T10:50:00-05:00"},
+                "end": {"dateTime": "2026-08-10T12:05:00-05:00"},
+            },
+        ]
+        cfg = dict(config.DEFAULTS)
+        cfg["events"] = {"exclude": ["Lab Helpers"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out.json"
+            run_quietly(FakeGws(events=events), cfg, NOW, out, BOGOTA)
+            titles = [e["title"] for e in json.loads(out.read_text())["events"]]
+            self.assertEqual(titles, ["Chemistry - 2"])
+
     def test_events_are_sorted_by_date_then_start(self):
         events = [
             {

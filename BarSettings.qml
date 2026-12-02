@@ -26,6 +26,8 @@ Column {
   property string duringEvent: "untilEnd"
   // "announce" | "keep"
   property string nextDuringEvent: "announce"
+  // "off" | "line" | "left" | "ends"
+  property string liveProgress: "left"
   property bool reminders: true
   property bool reminderDetails: false
   // The bar's current format and the user's own one ("" when unset), both
@@ -54,6 +56,17 @@ Column {
   readonly property var ring: Model.clockFormatRing(clockFormat, clockAltFormat, presets, customFormat)
   // The preview counts down from 5 minutes, or less with a shorter lead.
   readonly property int previewMinutes: Math.min(5, leadMinutes)
+  // What the progress choice adds after "Now", for a sample event with
+  // 18 minutes to go. The line itself has no words to preview.
+  readonly property int previewLeftMinutes: 18
+  readonly property string previewProgress: {
+    if (duringEvent === "firstMinutes") return ""
+    if (liveProgress === "left")
+      return " · " + Strings.trn(language, "bar.left", Model.spanCount(previewLeftMinutes), [Model.spanText(previewLeftMinutes, language)])
+    if (liveProgress === "ends")
+      return " · " + Strings.tr(language, "bar.ends", [Qt.formatDateTime(new Date(now.getTime() + previewLeftMinutes * 60000), "HH:mm")])
+    return ""
+  }
 
   function tr(key, args) {
     return Strings.tr(root.language, key, args)
@@ -389,7 +402,7 @@ Column {
       PreviewLine {
         visible: root.leadMinutes > 0
         when: root.tr(root.duringEvent === "firstMinutes" ? "settings.previewFirstMinutes" : "settings.previewDuring")
-        shows: root.tr("bar.live", [root.tr("settings.previewTitle")])
+        shows: root.tr("bar.live", [root.tr("settings.previewTitle")]) + root.previewProgress
         showsColor: Commons.Color.urgent
       }
 
@@ -464,6 +477,27 @@ Column {
     ]
     value: root.nextDuringEvent
     onChosen: function(value) { root.pick("nextDuringEvent", value) }
+  }
+
+  Gap { visible: progressChoice.visible }
+
+  // The line only draws while the bar says "Now", so it needs a lead and
+  // an event that stays on screen until it ends.
+  ChoiceGroup {
+    id: progressChoice
+    visible: root.leadMinutes > 0 && root.duringEvent !== "firstMinutes"
+    foreground: root.foreground
+    fontFamily: root.fontFamily
+    label: root.tr("settings.liveProgress")
+    hint: root.tr("settings.liveProgressHint")
+    options: [
+      { value: "off", label: root.tr("settings.progressOff") },
+      { value: "line", label: root.tr("settings.progressLine") },
+      { value: "left", label: root.tr("settings.progressLeft") },
+      { value: "ends", label: root.tr("settings.progressEnds") }
+    ]
+    value: root.liveProgress
+    onChosen: function(value) { root.pick("liveProgress", value) }
   }
 
   Gap {}
