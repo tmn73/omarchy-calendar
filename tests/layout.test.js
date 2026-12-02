@@ -48,6 +48,7 @@ test('layoutPreset: the standard preset is the panel as it was before layouts', 
     showShortcutLegend: true,
     showQuickAdd: true,
     showNextUp: true,
+    showNowProgress: true,
     showUpcomingDays: true
   })
 })
@@ -74,5 +75,13 @@ test('layoutPresetName: names the preset a layout matches, or gives an empty str
   const custom = Model.layoutPreset('standard')
   custom.showShortcutLegend = false
   assert.equal(Model.layoutPresetName(custom), '')
+})
+
+test('layoutPresetName: a Minimal stored before showNowProgress existed still reads as Minimal', () => {
+  const stored = {
+    agendaPlacement: 'below', showYearProgress: false, showShortcutLegend: false,
+    showQuickAdd: false, showNextUp: false, showUpcomingDays: false
+  }
+  assert.equal(Model.layoutPresetName(Model.layoutFromSettings(stored)), 'minimal')
 })
 

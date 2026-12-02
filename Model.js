@@ -1058,6 +1058,18 @@ function barLabel(state, lang, limit) {
   return Strings.tr(lang, "bar.soon", [title, spanText(Math.max(1, Math.ceil(state.countdownMs / MINUTE_MS)), lang)])
 }
 
+// How far through an event nowMs is: `done` from 0 to 1, the whole minutes
+// left (rounded up, at least 1, like the countdowns) and when it ends.
+function eventProgress(event, nowMs) {
+  var range = timeRange(event)
+  var length = range.end - range.start
+  return {
+    done: length > 0 ? Math.min(1, Math.max(0, (nowMs - range.start) / length)) : 0,
+    leftMinutes: Math.max(1, Math.ceil((range.end - nowMs) / MINUTE_MS)),
+    endMs: range.end
+  }
+}
+
 // ---- Mouse buttons
 
 var CLICK_BUTTONS = ["left", "middle", "right"]
@@ -1347,6 +1359,9 @@ var AGENDA_PLACEMENTS = ["beside", "below"]
 var LAYOUT_PRESET_NAMES = ["minimal", "standard"]
 // Standard is the panel as it was before these settings existed, so a
 // missing key changes nothing for someone who never opened the menu.
+// Minimal has no showNowProgress: the progress bar lives on the next up
+// card, which Minimal turns off, and a key added to a preset later would
+// make a stored preset match no preset at all.
 var LAYOUT_PRESETS = {
   minimal: {
     agendaPlacement: "below", showYearProgress: false,
@@ -1354,7 +1369,7 @@ var LAYOUT_PRESETS = {
   },
   standard: {
     agendaPlacement: "beside", showYearProgress: false,
-    showShortcutLegend: true, showQuickAdd: true, showNextUp: true, showUpcomingDays: true
+    showShortcutLegend: true, showQuickAdd: true, showNextUp: true, showNowProgress: true, showUpcomingDays: true
   }
 }
 
