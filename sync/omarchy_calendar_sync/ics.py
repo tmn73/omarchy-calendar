@@ -35,6 +35,8 @@ FETCH_TIMEOUT = 30
 # A feed carries no colour of its own, so each one takes the next of
 # Google's calendar colours, keeping two feeds apart on the grid.
 FEED_COLORS = ("#4285f4", "#f6bf26", "#33b679", "#e67c73", "#8e24aa", "#f4511e", "#039be5", "#7986cb")
+# iCloud's public feeds (pNN-caldav.icloud.com/published/...) answer
+# 400 Bad Request to a non-browser User-Agent.
 USER_AGENT = "Mozilla/5.0"
 
 
