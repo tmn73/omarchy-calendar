@@ -1073,6 +1073,7 @@ Panel {
                   syncedAt: root.eventDoc && root.eventDoc.syncedAt
                     ? root.uiLocale.toString(new Date(root.eventDoc.syncedAt), "d MMM HH:mm")
                     : ""
+                  failedAccounts: (root.eventDoc && root.eventDoc.failedAccounts) || []
                   onSetupCommandCopyRequested: root.copySetupCommand()
                   onWriteSetupCopyRequested: root.copyWriteSetupCommand()
                   onCloseRequested: root.settingsOpen = false

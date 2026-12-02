@@ -500,6 +500,8 @@ A top-level `writableCalendars` list (`id`, `name`, `color`) turns on the
 panel's edit buttons for those calendars. An optional `lacks` list on each
 (`guests`, `meet`, `color`) leaves those fields out of the form. Only the bundled sync should write
 it: the panel sends its edits to the bundled event command, not to your writer.
+An optional `failedAccounts` list (`email`, `primary`) names the Google
+accounts the last sync could not read; Settings shows one line for each.
 
 Rules a writer has to follow:
 

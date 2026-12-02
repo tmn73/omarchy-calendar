@@ -423,6 +423,9 @@ var STRINGS = {
     "settings.syncEvents.other": "%1 events from %2",
     "settings.syncStale": "Last sync looks old. Check: journalctl --user -u omarchy-calendar-sync",
     "settings.syncLast": "Last sync %1",
+    "settings.syncAccountFailed": "%1 did not sync. Add it again from Google accounts in Calendar settings.",
+    "settings.syncPrimaryFailed": "%1 did not sync. Sign in again by running sync/setup.",
+    "settings.syncFirstAccountFailed": "Your first Google account did not sync. Sign in again by running sync/setup.",
 
     "language.auto": "Automatic"
   },
@@ -834,6 +837,9 @@ var STRINGS = {
     "settings.syncEvents.other": "%1 eventos de %2",
     "settings.syncStale": "A última sincronização parece antiga. Verifique: journalctl --user -u omarchy-calendar-sync",
     "settings.syncLast": "Última sincronização: %1",
+    "settings.syncAccountFailed": "%1 não sincronizou. Adicione-a de novo em Contas do Google, nas configurações da agenda.",
+    "settings.syncPrimaryFailed": "%1 não sincronizou. Entre de novo executando sync/setup.",
+    "settings.syncFirstAccountFailed": "Sua primeira conta do Google não sincronizou. Entre de novo executando sync/setup.",
 
     "language.auto": "Automático"
   }

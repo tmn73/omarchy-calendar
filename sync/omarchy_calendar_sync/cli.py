@@ -211,7 +211,8 @@ def run(client, cfg, now, out_path, local_tz):
     guests = []
     if writable:
         guests = suggestions.guest_suggestions(fetched, [c.get("originalId", c["id"]) for c in calendars])
-    doc = contract.build_document(rows, now.isoformat(), source, writable, guests)
+    doc = contract.build_document(rows, now.isoformat(), source, writable, guests,
+                                  getattr(client, "failed_accounts", None))
 
     problems = contract.validate(doc)
     if problems:
@@ -229,7 +230,8 @@ def build_client(cfg, local_tz=None):
     backend = str(cfg.get("backend") or "gws").strip().lower()
     if backend == "gws":
         if cfg.get("googleAccounts"):
-            return GwsAccounts(cfg["profile"], cfg["gwsPath"], cfg["googleAccounts"])
+            return GwsAccounts(cfg["profile"], cfg["gwsPath"], cfg["googleAccounts"],
+                               cfg.get("googlePrimaryEmail") or "")
         return Gws(cfg["profile"], binary=cfg["gwsPath"])
     if backend == "eds":
         return Eds(identity=cfg.get("identity", ""))

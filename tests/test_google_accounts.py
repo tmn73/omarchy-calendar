@@ -114,6 +114,41 @@ class TestGoogleAccounts(unittest.TestCase):
             self.assertEqual(cli.run(client, cfg, now, out, timezone.utc), cli.EXIT_SYNC_FAILED)
             self.assertEqual(out.read_bytes(), snapshot)
 
+    def test_sync_names_an_account_it_could_not_read_in_the_events_file(self):
+        account = {"email": "work@example.com", "profile": "/work"}
+        client = gws.GwsAccounts("/personal", "gws", [account], "me@example.com")
+        client.primary = Mock()
+        work = Mock()
+        client.additional["work%40example.com"] = (account, work)
+        client.primary.version.return_value = (0, 22, 5)
+        client.primary.auth_hint.return_value = ""
+        client.primary.calendars.return_value = [
+            {"id": "personal", "name": "Personal", "color": "#123456", "writable": False},
+        ]
+        client.primary.events.return_value = []
+        work.events.return_value = []
+        work.calendars.side_effect = gws.GwsAuthError("401: expired")
+        now = datetime(2026, 8, 10, tzinfo=timezone.utc)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "events.json"
+            self.assertEqual(cli.run(client, dict(config.DEFAULTS), now, out, timezone.utc), cli.EXIT_OK)
+            doc = json.loads(out.read_text())
+            self.assertEqual(doc["failedAccounts"], [{"email": "work@example.com", "primary": False}])
+
+            work.calendars.side_effect = None
+            work.calendars.return_value = [
+                {"id": "work", "name": "Work", "color": "#123456", "writable": False},
+            ]
+            client.primary.calendars.side_effect = gws.GwsAuthError("401: expired")
+            self.assertEqual(cli.run(client, dict(config.DEFAULTS), now, out, timezone.utc), cli.EXIT_OK)
+            doc = json.loads(out.read_text())
+            self.assertEqual(doc["failedAccounts"], [{"email": "me@example.com", "primary": True}])
+
+            client.primary.calendars.side_effect = None
+            self.assertEqual(cli.run(client, dict(config.DEFAULTS), now, out, timezone.utc), cli.EXIT_OK)
+            self.assertNotIn("failedAccounts", json.loads(out.read_text()))
+
     def test_added_account_write_errors_suggest_reconnecting_that_account(self):
         client = gws.Gws("/work", http=Mock(), isolated=True)
         client._access_token = "test"

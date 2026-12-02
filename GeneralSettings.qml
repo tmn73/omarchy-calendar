@@ -30,6 +30,9 @@ Column {
   property int eventCount: 0
   property string sourceLabel: ""
   property string syncedAt: ""
+  // [{ email, primary }]: Google accounts the last sync could not read. The
+  // sync goes on without them, so "Last sync" alone would look healthy.
+  property var failedAccounts: []
 
   signal languagePicked(string value)
   signal weekStartToggled()
@@ -152,6 +155,14 @@ Column {
         lines.push(root.syncState === "stale"
           ? root.tr("settings.syncStale")
           : root.tr("settings.syncLast", [root.syncedAt]))
+        var failed = root.failedAccounts || []
+        for (var i = 0; i < failed.length; i++) {
+          var email = String(failed[i].email || "")
+          if (failed[i].primary === true)
+            lines.push(email ? root.tr("settings.syncPrimaryFailed", [email]) : root.tr("settings.syncFirstAccountFailed"))
+          else
+            lines.push(root.tr("settings.syncAccountFailed", [email]))
+        }
         return lines.join("\n")
       }
 

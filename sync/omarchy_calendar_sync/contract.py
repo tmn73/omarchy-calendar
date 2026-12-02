@@ -54,7 +54,8 @@ def is_https_url(text):
     return isinstance(text, str) and bool(_HTTPS_URL.match(text))
 
 
-def build_document(events, synced_at, source, writable_calendars=None, guest_suggestions=None):
+def build_document(events, synced_at, source, writable_calendars=None, guest_suggestions=None,
+                   failed_accounts=None):
     """Assemble a contract document from already normalized event rows.
 
     writableCalendars is written only when the sync may write, so a file
@@ -70,6 +71,10 @@ def build_document(events, synced_at, source, writable_calendars=None, guest_sug
         doc["writableCalendars"] = writable_calendars
     if guest_suggestions:
         doc["guestSuggestions"] = guest_suggestions
+    # Accounts the sync skipped, each {"email", "primary"}, so a revoked
+    # sign-in shows in Settings instead of only in the journal.
+    if failed_accounts:
+        doc["failedAccounts"] = failed_accounts
     return doc
 
 
@@ -98,6 +103,8 @@ def validate(doc):
         problems.extend(_validate_writable(doc["writableCalendars"]))
     if "guestSuggestions" in doc:
         problems.extend(_validate_suggestions(doc["guestSuggestions"]))
+    if "failedAccounts" in doc:
+        problems.extend(_validate_failed_accounts(doc["failedAccounts"]))
 
     for index, event in enumerate(events):
         problems.extend(_validate_event(index, event))
@@ -187,3 +194,13 @@ def _is_minutes_list(value):
     return isinstance(value, list) and all(
         isinstance(m, int) and not isinstance(m, bool) and m >= 0 for m in value
     )
+
+
+def _validate_failed_accounts(accounts):
+    if not isinstance(accounts, list):
+        return ["failedAccounts must be a list"]
+    for index, account in enumerate(accounts):
+        if (not isinstance(account, dict) or not isinstance(account.get("email"), str)
+                or not isinstance(account.get("primary"), bool)):
+            return [f"failedAccounts[{index}] must be {{email: string, primary: bool}}"]
+    return []

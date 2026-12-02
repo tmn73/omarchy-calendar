@@ -367,9 +367,13 @@ class GwsAccounts:
     can_write = Gws.can_write
     PREFIX = "gws:"
 
-    def __init__(self, profile, binary, accounts):
+    def __init__(self, profile, binary, accounts, primary_email=""):
         self.primary = Gws(profile, binary=binary)
+        self.primary_email = primary_email
         self.calendar_discovery_error = None
+        # The accounts this sync could not read, for the panel to name: the
+        # sync goes on without them, so the file alone would look healthy.
+        self.failed_accounts = []
         self.additional = {
             _quote(account["email"].casefold()): (
                 account, Gws(account["profile"], binary=binary, isolated=True)
@@ -386,6 +390,7 @@ class GwsAccounts:
     def calendars(self):
         calendars = []
         failures = []
+        self.failed_accounts = []
         sources = [("", {}, self.primary)]
         sources.extend((key, account, client) for key, (account, client) in self.additional.items())
         for key, account, client in sources:
@@ -397,6 +402,10 @@ class GwsAccounts:
                 label = account.get("email", "the original account")
                 print(f"skipping Google calendars for {label}: {error}", file=sys.stderr)
                 failures.append(error)
+                self.failed_accounts.append({
+                    "email": account.get("email", self.primary_email),
+                    "primary": not key,
+                })
                 continue
             for calendar in found:
                 if key:
