@@ -886,7 +886,8 @@ function openingRowIndex(sections) {
 var UPCOMING_HORIZON_DAYS = 60
 
 // The next days after `fromKey` that have something open, each with its
-// first rows (all-day first, then by time) and how many more there are.
+// first rows (all-day first, then by time), how many more there are, and
+// every row for a day the panel opens in place.
 // Finished tasks are left out: nobody plans around them.
 function upcomingDays(eventIndex, fromKey, maxDays, maxRows) {
   var daysWanted = maxDays === undefined ? 5 : maxDays
@@ -897,7 +898,7 @@ function upcomingDays(eventIndex, fromKey, maxDays, maxRows) {
     var sections = sortedItems(eventsForDateKey(eventIndex, key))
     var rows = sections.allDay.concat(sections.timed).filter(function(item) { return !item.done })
     if (rows.length === 0) continue
-    out.push({ key: key, rows: rows.slice(0, rowsWanted), more: Math.max(0, rows.length - rowsWanted) })
+    out.push({ key: key, rows: rows.slice(0, rowsWanted), more: Math.max(0, rows.length - rowsWanted), all: rows })
   }
   return out
 }

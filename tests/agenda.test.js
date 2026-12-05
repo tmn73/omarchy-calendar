@@ -155,6 +155,7 @@ test('upcomingDays caps the rows, counts the rest, and puts all-day before timed
   const [day] = Model.upcomingDays(index, TODAY, 5, 3)
   assert.deepEqual(day.rows.map(r => r.displayTitle), ['Deadline', 'Event', 'Task'])
   assert.equal(day.more, 2)
+  assert.deepEqual(day.all.map(r => r.displayTitle), ['Deadline', 'Event', 'Task', 'Task 2', 'Timed'])
 })
 
 test('upcomingDays skips finished tasks, and a day with only those', () => {
