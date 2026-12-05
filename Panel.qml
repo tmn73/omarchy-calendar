@@ -176,7 +176,7 @@ Panel {
   readonly property var upcomingDays: Model.upcomingDays(eventIndex, selectedDayKey, 5, 3).map(function(day) {
     var relative = Model.relativeDayLabel(day.key, root.todayKey, root.language)
     var date = root.formatDate(Model.dateFromKey(day.key, root.today), "short")
-    return { key: day.key, rows: day.rows, more: day.more, label: relative !== "" ? relative + " · " + date : date }
+    return { key: day.key, rows: day.rows, more: day.more, all: day.all, label: relative !== "" ? relative + " · " + date : date }
   })
   readonly property string dayHeading: {
     var relative = Model.relativeDayLabel(root.selectedDayKey, root.todayKey, root.language)
