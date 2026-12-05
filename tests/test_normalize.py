@@ -45,6 +45,15 @@ class TestTimedEvents(unittest.TestCase):
         self.assertEqual(rows[0]["color"], "#f83a22")
         self.assertEqual(rows[0]["calendarName"], "Personal")
 
+    def test_google_account_rides_on_an_event_page_without_a_meeting(self):
+        calendar = {**CAL, "googleAccount": "work@example.com"}
+        event = timed("2026-08-10T19:15:00-05:00", "2026-08-10T20:15:00-05:00",
+                      htmlLink="https://www.google.com/calendar/event?eid=abc")
+        rows = normalize.normalize_event(event, calendar, BOGOTA)
+        self.assertEqual(rows[0]["googleAccount"], "work@example.com")
+        bare = timed("2026-08-10T19:15:00-05:00", "2026-08-10T20:15:00-05:00")
+        self.assertNotIn("googleAccount", normalize.normalize_event(bare, calendar, BOGOTA)[0])
+
     def test_utc_input_is_converted_to_local_day(self):
         # 02:30 UTC on the 11th is 21:30 on the 10th in Bogota.
         rows = normalize.normalize_event(

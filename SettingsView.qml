@@ -56,6 +56,8 @@ Item {
   property bool canWrite: false
   property bool writeSetupCopied: false
   property string syncedAt: ""
+  // [{ email, primary }]: Google accounts the last sync could not read.
+  property var failedAccounts: []
   property string sourceLabel: ""
   property int eventCount: 0
   property string syncState: "missing"
@@ -293,6 +295,7 @@ Item {
         eventCount: root.eventCount
         sourceLabel: root.sourceLabel
         syncedAt: root.syncedAt
+        failedAccounts: root.failedAccounts
         onLanguagePicked: function(value) { root.languagePicked(value) }
         onWeekStartToggled: root.weekStartToggled()
         onLunarDatesToggled: root.picked({ showLunarDates: !root.showLunarDates })

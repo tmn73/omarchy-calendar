@@ -159,7 +159,8 @@ The script automates what has an API:
 
 It stops and waits for the four things Google exposes no API for: the consent
 screen, declaring the calendar scope, publishing the app, and creating the
-Desktop OAuth client. Each one prints the exact URL and the exact values.
+Desktop OAuth client. Each page opens in your default browser. The terminal
+also shows a link and the values to enter.
 
 Two of those steps are traps, and the script says so at the time:
 
@@ -173,6 +174,21 @@ Two of those steps are traps, and the script says so at the time:
 
 When it finishes, events land in `~/.local/state/omarchy/calendar-events.json`
 every five minutes and the widget picks them up without a restart.
+
+### Add another Google account
+
+Open the calendar panel, click its gear, and choose **Calendars → Add Google
+account**. Pick the account in your browser and grant calendar access. The
+plugin reuses the OAuth client from setup, then syncs calendars from both
+accounts. If you enabled event editing, grant that permission too.
+
+Google Meet and the event's Google Calendar page open with an account hint
+for the Google account that synced the event, with one account or several.
+Sign into that account in your browser to join or open it as that account.
+
+To reconnect an added account, use the same button and select that account
+again. If your OAuth app is still in Testing, add the account as a test user
+in Google Cloud first.
 
 ## Create and edit events
 
@@ -474,6 +490,7 @@ These extra fields are optional. Omit them and everything still works:
 | Field | Effect |
 |---|---|
 | `meetingUrl` | Shows the **Join** button around the event's time. Must be `https`, anything else is dropped |
+| `googleAccount` | Email address to use as the browser account hint when opening a Google Meet link or the event's Google Calendar page |
 | `eventUrl` | Opens the event in its calendar. Must be `https` |
 | `eventType` | `workingLocation` is hidden by default, `outOfOffice` is labelled |
 | `responseStatus` | `declined` is struck through, and can be hidden entirely |
@@ -484,13 +501,15 @@ A top-level `writableCalendars` list (`id`, `name`, `color`) turns on the
 panel's edit buttons for those calendars. An optional `lacks` list on each
 (`guests`, `meet`, `color`) leaves those fields out of the form. Only the bundled sync should write
 it: the panel sends its edits to the bundled event command, not to your writer.
+An optional `failedAccounts` list (`email`, `primary`) names the Google
+accounts the last sync could not read; Settings shows one line for each.
 
 Rules a writer has to follow:
 
 - `dateKey` is `YYYY-MM-DD` in local time, and it is what the grid keys on.
 - A multi-day event is emitted **once per day it covers**, each row with its own
   `dateKey`. Those rows share an `id`, so the unique key for a row is
-  `id + dateKey`.
+  `calendarId + id + dateKey`.
 - `allDay` events are excluded from the countdown, since counting down to
   midnight tells you nothing.
 - Write the file atomically, temp file then rename. The widget watches it.
@@ -585,7 +604,11 @@ Sync behaviour lives in `~/.config/omarchy/calendar-sync.json`:
 }
 ```
 
-`include: []` means all of them. Names and ids both match. `events.exclude`
+`include: []` means all of them. Names and ids both match. With several
+Google accounts, a calendar's plain name or id matches it in every account
+that sees it. A calendar of an added account also matches as its name with
+the account in brackets, so `"Projects (work@example.com)"` hides only that
+account's copy. `events.exclude`
 leaves out events whose title contains any of its texts, ignoring case, extra
 spaces and curly apostrophes, from every calendar: for entries that crowd the bar in a calendar you keep, such as
 a section that always meets alongside another (`["Lab Helpers"]`).
@@ -640,7 +663,8 @@ systemctl --user list-timers omarchy-calendar-sync.timer
 | The panel says the calendar may be out of date | The file exists but `syncedAt` is old. Check the journal above |
 | An event shows up twice | Two of your calendars both carry it. Hide one in settings. The sync already drops exact duplicates by iCalUID and start time |
 | `The project ID you specified is already in use` during setup | Fixed in 0.1.1. Google Cloud project ids are unique across all of Google, and older versions hardcoded one. Update the plugin, or pass your own: `PROJECT_ID=something-unique sync/setup` |
-| Clicking an event opens your calendar but not the event | The link resolves only for the Google account the sync authenticated as. If your browser opens it in a profile signed into a different account, Google falls back to the calendar root. Route `google.com/calendar` to the profile holding that account |
+| Clicking an event opens your calendar but not the event | The link resolves only for the Google account that synced the event. The plugin asks Google for that account, but the browser profile that opens it has to be signed into it. Otherwise Google falls back to the calendar root. Sign into that account, or route `google.com/calendar` to the profile holding it |
+| One Google account's events are gone, and Settings says it did not sync | Its sign-in expired or was revoked. For an added account, choose **Calendars → Add Google account** and pick that account again. For your first account, run `sync/setup` again |
 | The Join button never appears | It only shows from 15 minutes before the start until 15 minutes after the end, and only when the event has a video link |
 | Events are off by a day | Report it. Timezone handling resolves a named IANA zone precisely to avoid this, and there is a regression test for daylight saving transitions |
 
