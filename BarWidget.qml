@@ -409,7 +409,10 @@ BarWidget {
   readonly property bool fractionalScale: windowScale % 1 !== 0
 
   component BarText: Text {
+    id: barText
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+    anchors.verticalCenterOffset: (barTextMetrics.descent - barTextMetrics.ascent + barTextMetrics.tightBoundingRect("0").height) / 2
+    FontMetrics { id: barTextMetrics; font: barText.font }
     textFormat: Text.PlainText
     renderType: root.fractionalScale ? Text.QtRendering : Text.NativeRendering
   }
