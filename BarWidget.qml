@@ -441,6 +441,9 @@ BarWidget {
     Text {
       id: chipLabel
       anchors.centerIn: parent
+      // Same figure centering as BarText, so "+N" sits level in its pill.
+      anchors.verticalCenterOffset: (chipMetrics.descent - chipMetrics.ascent + chipMetrics.tightBoundingRect("0").height) / 2
+      FontMetrics { id: chipMetrics; font: chipLabel.font }
       textFormat: Text.PlainText
       color: Commons.Color.background
       font.family: chip.fontFamily
