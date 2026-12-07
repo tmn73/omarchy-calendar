@@ -409,7 +409,13 @@ BarWidget {
   readonly property bool fractionalScale: windowScale % 1 !== 0
 
   component BarText: Text {
+    id: barText
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+    // Center the height of the figures, not the line box, as Omarchy's
+    // WidgetButton does for its labels. The clock then lines up with the
+    // stock bar widgets. Keep this formula the same as the one upstream.
+    anchors.verticalCenterOffset: (barTextMetrics.descent - barTextMetrics.ascent + barTextMetrics.tightBoundingRect("0").height) / 2
+    FontMetrics { id: barTextMetrics; font: barText.font }
     textFormat: Text.PlainText
     renderType: root.fractionalScale ? Text.QtRendering : Text.NativeRendering
   }
@@ -435,6 +441,9 @@ BarWidget {
     Text {
       id: chipLabel
       anchors.centerIn: parent
+      // Same figure centering as BarText, so "+N" sits level in its pill.
+      anchors.verticalCenterOffset: (chipMetrics.descent - chipMetrics.ascent + chipMetrics.tightBoundingRect("0").height) / 2
+      FontMetrics { id: chipMetrics; font: chipLabel.font }
       textFormat: Text.PlainText
       color: Commons.Color.background
       font.family: chip.fontFamily
