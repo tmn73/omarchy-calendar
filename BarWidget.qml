@@ -411,6 +411,9 @@ BarWidget {
   component BarText: Text {
     id: barText
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+    // Center the height of the figures, not the line box, as Omarchy's
+    // WidgetButton does for its labels. The clock then lines up with the
+    // stock bar widgets. Keep this formula the same as the one upstream.
     anchors.verticalCenterOffset: (barTextMetrics.descent - barTextMetrics.ascent + barTextMetrics.tightBoundingRect("0").height) / 2
     FontMetrics { id: barTextMetrics; font: barText.font }
     textFormat: Text.PlainText
