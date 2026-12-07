@@ -25,9 +25,10 @@ PanelActionButton {
     { keys: "o", label: "keys.open" },
     { keys: "← →", label: "keys.days" },
     { keys: "↑ ↓", label: "keys.weeks" },
-    { keys: "[ ]", label: "keys.month" },
+    { keys: "[ ]", label: "keys.step" },
     { keys: "{ }", label: "keys.year" },
     { keys: "t", label: "keys.today" },
+    { keys: "v", label: "keys.view" },
     { keys: "Esc", label: "keys.back" }
   ]
 

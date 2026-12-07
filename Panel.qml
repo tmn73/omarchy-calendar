@@ -169,6 +169,27 @@ Panel {
 
   // ---- The selected day and event.
   property string selectedDayKey: todayKey
+
+  readonly property bool weekView: String(setting("calendarView", "month")) === "week"
+  readonly property string weekStartKey: Model.weekStartKey(selectedDayKey, weekStart)
+  readonly property var weekDays: {
+    var out = []
+    for (var i = 0; i < 7; i++) {
+      var key = Model.addDays(weekStartKey, i)
+      var date = Model.dateFromKey(key, today)
+      var sections = Model.sortedItems(Model.eventsForDateKey(eventIndex, key))
+      out.push({
+        key: key,
+        name: String(uiLocale.dayName(date.getDay(), Locale.ShortFormat)).replace(/\./g, ""),
+        day: date.getDate(),
+        today: key === todayKey,
+        weekend: date.getDay() === 0 || date.getDay() === 6,
+        allDay: sections.allDay,
+        timed: sections.timed
+      })
+    }
+    return out
+  }
   readonly property bool selectedIsToday: selectedDayKey === todayKey
   readonly property var daySections: Model.daySections(
     Model.eventsForDateKey(eventIndex, selectedDayKey), nowMs, selectedIsToday)
@@ -522,10 +543,15 @@ Panel {
   }
 
   function handleTextKey(t) {
-    if (t === "[") root.moveMonth(-1)
-    else if (t === "]") root.moveMonth(1)
-    else if (t === "{") root.moveYear(-1)
-    else if (t === "}") root.moveYear(1)
+    if (t === "[") root.weekView ? root.moveSelectedDay(-7) : root.moveMonth(-1)
+    else if (t === "]") root.weekView ? root.moveSelectedDay(7) : root.moveMonth(1)
+    else if (t === "v" || t === "V") root.persistSettings({ calendarView: root.weekView ? "month" : "week" })
+    else if (t === "{" || t === "}") {
+      var delta = t === "{" ? -1 : 1
+      var p = Model.partsOfKey(root.selectedDayKey)
+      if (root.weekView) root.selectDay(Model.keyForDate(new Date(p.year + delta, p.month, p.day)))
+      else root.moveYear(delta)
+    }
     else if (t === "t" || t === "T") root.goToToday()
     else if (t === "w" || t === "W") root.toggleWeekStart()
     else if (t === "n" || t === "N") {
@@ -956,7 +982,7 @@ Panel {
 
             Column {
               id: leftContent
-              width: root.settingsOpen ? root.settingsWidth : grid.width
+              width: root.settingsOpen ? root.settingsWidth : root.weekView ? weekGrid.width : grid.width
               spacing: Style.space(14)
 
               // Settings bring their own header, with the way back.
@@ -1001,9 +1027,34 @@ Panel {
                 onEditingFinished: root.focusKeys()
               }
 
+              ChoiceGroup {
+                visible: !root.settingsOpen && root.layout.showViewSwitch
+                foreground: root.contentForeground
+                fontFamily: root.contentFontFamily
+                options: [{ value: "month", label: root.tr("view.month") }, { value: "week", label: root.tr("view.week") }]
+                value: root.weekView ? "week" : "month"
+                onChosen: function(value) { root.persistSettings({ calendarView: value }) }
+              }
+
+              WeekGrid {
+                id: weekGrid
+                visible: !root.settingsOpen && root.weekView
+                foreground: root.contentForeground
+                fontFamily: root.contentFontFamily
+                language: root.language
+                days: root.weekDays
+                selectedDayKey: root.selectedDayKey
+                selectedEventKey: root.selectedEventKey
+                identityOf: function(item) { return Model.eventIdentity(item) }
+                nowMs: root.nowMs
+                timeFormat: root.eventTimeFormat
+                onDaySelected: function(key) { root.selectDay(key) }
+                onEventSelected: function(item) { root.selectEvent(item) }
+              }
+
               MonthGrid {
                 id: grid
-                visible: !root.settingsOpen
+                visible: !root.settingsOpen && !root.weekView
                 foreground: root.contentForeground
                 fontFamily: root.contentFontFamily
                 language: root.language
