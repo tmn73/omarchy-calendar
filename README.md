@@ -192,11 +192,11 @@ To reconnect an added account, use the same button and select that account
 again. If your OAuth app is still in Testing, add the account as a test user
 in Google Cloud first.
 
-To remove an added account, delete its entry from `googleAccounts` in
-`~/.config/omarchy/calendar-sync.json`. The next time Calendar settings opens,
-the plugin deletes that account's credentials from
+To remove an added account, choose **Remove** beside it, then confirm. The
+plugin takes it out of the configuration and deletes its sign-in from
 `~/.config/gws-omarchy-calendar/accounts/`. To revoke its access at Google too,
 remove the app at [myaccount.google.com/connections](https://myaccount.google.com/connections).
+The original account comes from `sync/setup` and has no Remove.
 
 ## Create and edit events
 

@@ -111,11 +111,6 @@ def send_status():
     cfg = config.load()
     profile = setup_profile(cfg)
     primary = cfg["googlePrimaryEmail"]
-    if profile:
-        # Settings asks for this status each time it opens, so an account
-        # removed from googleAccounts loses its profile on the next open.
-        with contextlib.suppress(OSError, SignInError, config.ConfigError), sign_in_lock(profile):
-            sweep_profiles(profile)
 
     def status(email):
         emit(available=profile is not None, primary=email,
@@ -182,9 +177,9 @@ def retire_profiles(previous, kept, primary, former_primary=None):
 
 
 def sweep_profiles(base_profile):
-    """Delete the account profiles that the configuration no longer names:
-    an account removed by hand, or a sign-in killed before it cleaned up.
-    Call it under the sign-in lock, so no sign-in is in progress."""
+    """Delete the account profiles that the configuration no longer names,
+    such as a sign-in killed before it cleaned up. Add and Remove call it,
+    under the sign-in lock, so no sign-in is in progress."""
     cfg = config.load()
     if setup_profile(cfg) != base_profile:
         return
@@ -240,6 +235,41 @@ def add_account():
     with sign_in_lock(base_profile) as profiles:
         sweep_profiles(base_profile)
         connect(cfg, base_profile, profiles)
+
+
+def remove_account(email):
+    """Take an added account out of the configuration and delete its
+    profile, with its credentials. The original account is not in the list,
+    so it cannot be removed here."""
+    cfg = config.load()
+    base_profile = setup_profile(cfg)
+    if base_profile is None:
+        raise SignInError("Run Google Calendar setup first.")
+    key = email.casefold()
+    with sign_in_lock(base_profile):
+        # Once the configuration drops the account, its profile must go too.
+        with on_cancel(signal.SIG_IGN):
+            with config.locked_path() as path:
+                raw = config.read(path)
+                previous = config.with_defaults(raw)["googleAccounts"]
+                kept = [account for account in previous
+                        if not isinstance(account, dict) or str(account.get("email", "")).casefold() != key]
+                if len(kept) == len(previous):
+                    raise SignInError("%s is not an added Google account." % email)
+                raw["googleAccounts"] = kept
+                cli.write_atomic(path, raw)
+                retire_profiles(previous, kept, base_profile)
+            sweep_profiles(base_profile)
+            emit(result="removed", email=email, syncing=request_sync())
+
+
+def read_email():
+    """The address comes on stdin: an argument would show it to every user
+    on the machine through ps."""
+    email = sys.stdin.readline(320).strip()
+    if "@" not in email or any(c.isspace() for c in email):
+        raise SignInError("Send the account's address on stdin.")
+    return email
 
 
 def connect(cfg, base_profile, profiles):
@@ -318,6 +348,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("status")
     commands.add_parser("add")
+    commands.add_parser("remove")
     initial = commands.add_parser("login")
     initial.add_argument("gws")
     initial.add_argument("profile")
@@ -332,6 +363,8 @@ def main(argv=None):
             if args.action == "status":
                 with budget.deadline(CHECK_SECONDS):
                     send_status()
+            elif args.action == "remove":
+                remove_account(read_email())
             else:
                 add_account()
         return 0

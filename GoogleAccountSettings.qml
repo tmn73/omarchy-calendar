@@ -16,6 +16,9 @@ Column {
 
   property bool available: false
   property var accounts: []
+  property string primary: ""
+  // The added account waiting for a second click on Remove.
+  property string confirming: ""
   property bool statusRefreshPending: false
   property string signInUrl: ""
   property string message: ""
@@ -52,6 +55,31 @@ Column {
       Quickshell.execDetached(["xdg-open", root.signInUrl])
   }
 
+  function startRemove() {
+    if (removeProcess.running || root.confirming === "") return
+    root.message = ""
+    root.finished = false
+    // On stdin, sent once the command starts: an argument would show the
+    // address to every user on the machine through ps.
+    removeProcess.email = root.confirming
+    removeProcess.stdinEnabled = true
+    removeProcess.running = true
+    root.confirming = ""
+  }
+
+  function handleRemoveReply(line) {
+    var reply
+    try { reply = JSON.parse(line) } catch (error) { return }
+    root.finished = true
+    if (reply.error) {
+      root.message = reply.error
+      return
+    }
+    root.message = root.tr("settings.googleRemoved", [reply.email])
+    if (reply.syncing === false) root.message += "\n" + root.tr("settings.googleSyncLater")
+    root.readStatus()
+  }
+
   function handleReply(line) {
     var reply
     try { reply = JSON.parse(line) } catch (error) { return }
@@ -72,7 +100,10 @@ Column {
     root.readStatus()
   }
 
-  onActiveChanged: if (active) Qt.callLater(root.readStatus)
+  onActiveChanged: {
+    root.confirming = ""
+    if (active) Qt.callLater(root.readStatus)
+  }
   Component.onCompleted: if (active) Qt.callLater(root.readStatus)
 
   Process {
@@ -83,6 +114,7 @@ Column {
         try {
           var status = JSON.parse(line)
           root.available = status.available === true
+          root.primary = status.primary || ""
           root.accounts = status.primary ? [status.primary].concat(status.accounts) : status.accounts
         } catch (error) {
           root.available = false
@@ -109,6 +141,24 @@ Column {
     })
   }
 
+  Process {
+    id: removeProcess
+    property string email: ""
+    command: [root.commandPath, "remove"]
+    // Closing stdin right after the address is the end of input the
+    // command reads up to.
+    onStarted: {
+      write(removeProcess.email + "\n")
+      removeProcess.stdinEnabled = false
+    }
+    stdout: SplitParser {
+      onRead: function(line) { root.handleRemoveReply(line) }
+    }
+    onExited: Qt.callLater(function() {
+      if (!root.finished) root.message = root.tr("settings.googleRemoveFailed")
+    })
+  }
+
   SettingsCaption {
     foreground: root.foreground
     fontFamily: root.fontFamily
@@ -117,15 +167,71 @@ Column {
 
   Repeater {
     model: root.accounts
-    Text {
+    Item {
+      id: accountRow
       required property string modelData
+      // The original account comes from sync/setup and has no Remove.
+      readonly property bool removable: modelData !== root.primary
       width: root.width
-      text: modelData
-      textFormat: Text.PlainText
-      elide: Text.ElideRight
-      color: root.foreground
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.bodySmall
+      height: Math.max(address.implicitHeight, removable ? removeButton.implicitHeight : 0)
+
+      Text {
+        id: address
+        anchors.left: parent.left
+        anchors.right: accountRow.removable ? removeButton.left : parent.right
+        anchors.rightMargin: accountRow.removable ? Style.space(8) : 0
+        anchors.verticalCenter: parent.verticalCenter
+        text: accountRow.modelData
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
+      }
+
+      SecondaryButton {
+        id: removeButton
+        visible: accountRow.removable
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        foreground: root.foreground
+        fontFamily: root.fontFamily
+        text: root.tr("settings.googleRemove")
+        onClicked: {
+          root.message = ""
+          root.confirming = accountRow.modelData
+        }
+      }
+    }
+  }
+
+  Text {
+    visible: root.confirming !== ""
+    width: root.width
+    text: root.tr("settings.googleRemoveConfirm", [root.confirming])
+    textFormat: Text.PlainText
+    wrapMode: Text.Wrap
+    color: root.foreground
+    font.family: root.fontFamily
+    font.pixelSize: Style.font.caption
+  }
+
+  Row {
+    visible: root.confirming !== ""
+    spacing: Style.space(8)
+
+    SecondaryButton {
+      foreground: root.foreground
+      fontFamily: root.fontFamily
+      text: root.tr("settings.googleRemove")
+      onClicked: root.startRemove()
+    }
+
+    SecondaryButton {
+      foreground: root.foreground
+      fontFamily: root.fontFamily
+      text: root.tr("common.cancel")
+      onClicked: root.confirming = ""
     }
   }
 

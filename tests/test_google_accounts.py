@@ -370,26 +370,53 @@ else:
         (orphan / google_setup.PROFILE_MARKER).touch()
         return orphan, unmarked
 
-    def test_opening_settings_deletes_the_profile_of_an_account_removed_by_hand(self):
+    def remove(self, email, expected=0):
+        result = subprocess.run(
+            [GOOGLE_COMMAND, "remove"], input=email + "\n", env=self.env,
+            capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        return json.loads(result.stdout.splitlines()[-1])
+
+    def test_removing_an_account_deletes_its_entry_and_its_profile(self):
+        self.assertEqual(self.command("add")[-1]["result"], "added")
+        profile = Path(json.loads(self.config_path.read_text())["googleAccounts"][0]["profile"])
+        _orphan, unmarked = self.leftover_profiles()
+
+        self.assertEqual(self.remove("Work@Example.com"),
+                         {"result": "removed", "email": "Work@Example.com", "syncing": True})
+        cfg = json.loads(self.config_path.read_text())
+        self.assertEqual(cfg["googleAccounts"], [])
+        self.assertEqual(cfg["customKey"], "keep")
+        self.assertFalse(profile.exists())
+        self.assertTrue(unmarked.is_dir())
+        self.assertEqual((self.profile / "credentials.enc").read_text(), "original credentials")
+        self.assertEqual(self.command("status")[0]["accounts"], [])
+
+    def test_the_original_account_and_unknown_addresses_cannot_be_removed(self):
+        self.assertEqual(self.command("add")[-1]["result"], "added")
+        before = self.config_path.read_bytes()
+        for email in ("original@example.com", "nobody@example.com"):
+            self.assertIn("not an added Google account", self.remove(email, expected=1)["error"])
+        self.assertIn("on stdin", self.remove("", expected=1)["error"])
+        self.assertEqual(self.config_path.read_bytes(), before)
+
+    def test_removing_during_a_sign_in_changes_nothing(self):
+        self.assertEqual(self.command("add")[-1]["result"], "added")
+        before = self.config_path.read_bytes()
+        with google_setup.sign_in_lock(self.profile):
+            self.assertIn("already in progress", self.remove("work@example.com", expected=1)["error"])
+        self.assertEqual(self.config_path.read_bytes(), before)
+
+    def test_opening_settings_deletes_nothing(self):
         self.assertEqual(self.command("add")[-1]["result"], "added")
         cfg = json.loads(self.config_path.read_text())
         added = Path(cfg["googleAccounts"][0]["profile"])
-        orphan, unmarked = self.leftover_profiles()
-        self.command("status")
-        self.assertTrue(added.is_dir())
-        self.assertFalse(orphan.exists())
-        self.assertTrue(unmarked.is_dir())
-
+        orphan, _unmarked = self.leftover_profiles()
         cfg["googleAccounts"] = []
         self.config_path.write_text(json.dumps(cfg))
         self.command("status")
-        self.assertFalse(added.exists())
-        self.assertTrue(unmarked.is_dir())
-
-    def test_opening_settings_during_a_sign_in_deletes_nothing(self):
-        orphan, _unmarked = self.leftover_profiles()
-        with google_setup.sign_in_lock(self.profile):
-            self.assertTrue(self.command("status")[0]["available"])
+        self.assertTrue(added.is_dir())
         self.assertTrue(orphan.is_dir())
 
     def test_adding_an_account_deletes_a_profile_left_by_a_killed_sign_in(self):
