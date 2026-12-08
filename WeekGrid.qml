@@ -18,9 +18,11 @@ Column {
   property var identityOf: function(item) { return "" }
   property real nowMs: 0
   property string timeFormat: "HH:mm"
+  property string weekLabel: ""
 
   signal daySelected(string key)
   signal eventSelected(var item)
+  signal weekStepped(int delta)
 
   readonly property int timeColumnWidth: Style.space(46)
   readonly property int dayWidth: Style.space(96)
@@ -87,6 +89,12 @@ Column {
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: chip.clicked()
+    }
+
+    PanelToolTip {
+      visible: chip.item !== null && chipMouse.containsMouse
+      text: chip.item ? (chip.item.displayTitle || Strings.tr(root.language, "common.noTitle")) + (chip.time !== "" ? "\n" + chip.time : "") : ""
+      fontFamily: root.fontFamily
     }
   }
 
@@ -267,6 +275,47 @@ Column {
           }
         }
       }
+    }
+  }
+
+  // The week stepper, like the month stepper under the month grid, so the
+  // week changes with the mouse as well as with [ and ].
+  Item {
+    width: root.width
+    height: weekText.implicitHeight + Style.space(10)
+
+    Text {
+      id: weekText
+      anchors.centerIn: parent
+      horizontalAlignment: Text.AlignHCenter
+      textFormat: Text.PlainText
+      text: root.weekLabel.toUpperCase()
+      color: Util.alpha(root.foreground, 0.72)
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.body
+      font.letterSpacing: 1
+    }
+
+    PanelActionButton {
+      anchors.left: parent.left
+      anchors.leftMargin: -Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      iconText: "󰅁"
+      tooltipText: Strings.tr(root.language, "nav.previousWeek")
+      foreground: root.foreground
+      fontFamily: root.fontFamily
+      onClicked: root.weekStepped(-1)
+    }
+
+    PanelActionButton {
+      anchors.right: parent.right
+      anchors.rightMargin: -Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      iconText: "󰅂"
+      tooltipText: Strings.tr(root.language, "nav.nextWeek")
+      foreground: root.foreground
+      fontFamily: root.fontFamily
+      onClicked: root.weekStepped(1)
     }
   }
 }

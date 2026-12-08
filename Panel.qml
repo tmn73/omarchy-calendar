@@ -190,6 +190,11 @@ Panel {
     }
     return out
   }
+  readonly property string weekLabel: {
+    var middle = Model.dateFromKey(Model.addDays(weekStartKey, 3), today)
+    return tr("week.label", [Model.isoWeek(middle.getFullYear(), middle.getMonth(), middle.getDate())])
+      + " · " + formatDate(middle, "month")
+  }
   readonly property bool selectedIsToday: selectedDayKey === todayKey
   readonly property var daySections: Model.daySections(
     Model.eventsForDateKey(eventIndex, selectedDayKey), nowMs, selectedIsToday)
@@ -1048,8 +1053,10 @@ Panel {
                 identityOf: function(item) { return Model.eventIdentity(item) }
                 nowMs: root.nowMs
                 timeFormat: root.eventTimeFormat
+                weekLabel: root.weekLabel
                 onDaySelected: function(key) { root.selectDay(key) }
                 onEventSelected: function(item) { root.selectEvent(item) }
+                onWeekStepped: function(delta) { root.moveSelectedDay(delta * 7) }
               }
 
               MonthGrid {
