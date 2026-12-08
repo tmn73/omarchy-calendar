@@ -2,6 +2,7 @@
 
 import argparse
 import contextlib
+import ctypes
 import fcntl
 import json
 import os
@@ -18,6 +19,9 @@ from .errors import SyncError
 from .gws import Gws, READ_SCOPE, WRITE_SCOPE
 
 SIGN_IN_SECONDS = 300
+# For the gws calls that check an account: each one also has the 60 s
+# helper timeout, and the whole check stops here.
+CHECK_SECONDS = 120
 SYNC_UNIT = "omarchy-calendar-sync.service"
 PROFILE_MARKER = ".omarchy-calendar-profile"
 
@@ -54,12 +58,24 @@ def on_cancel(handler):
             signal.signal(sig, old_handler)
 
 
+PR_SET_PDEATHSIG = 1
+
+
+def start_sign_in_helper():
+    """preexec_fn for gws auth login. gws gets its own memory limits, and
+    the kernel kills it if this process dies first, even by SIGKILL, so its
+    loopback listener never outlives the sign-in."""
+    budget.uncap_memory()
+    ctypes.CDLL(None, use_errno=True).prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
+
+
 def login(client, scopes, on_url, on_output=None):
     """Relay the sign-in URL as soon as gws starts its loopback listener."""
     with budget.deadline(SIGN_IN_SECONDS), subprocess.Popen(
         [client.binary, "auth", "login", "--scopes", ",".join(scopes)],
         env=client.environment(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True,
+        preexec_fn=start_sign_in_helper,
     ) as process:
         try:
             for line in process.stdout:
@@ -95,6 +111,11 @@ def send_status():
     cfg = config.load()
     profile = setup_profile(cfg)
     primary = cfg["googlePrimaryEmail"]
+    if profile:
+        # Settings asks for this status each time it opens, so an account
+        # removed from googleAccounts loses its profile on the next open.
+        with contextlib.suppress(OSError, SignInError, config.ConfigError), sign_in_lock(profile):
+            sweep_profiles(profile)
 
     def status(email):
         emit(available=profile is not None, primary=email,
@@ -160,6 +181,34 @@ def retire_profiles(previous, kept, primary, former_primary=None):
             shutil.rmtree(path, ignore_errors=True)
 
 
+def sweep_profiles(base_profile):
+    """Delete the account profiles that the configuration no longer names:
+    an account removed by hand, or a sign-in killed before it cleaned up.
+    Call it under the sign-in lock, so no sign-in is in progress."""
+    cfg = config.load()
+    if setup_profile(cfg) != base_profile:
+        return
+    root = base_profile / "accounts"
+    try:
+        found = [{"profile": str(path)} for path in root.iterdir() if path.name.startswith("account-")]
+    except OSError:
+        return
+    retire_profiles(found, cfg["googleAccounts"], base_profile)
+
+
+@contextlib.contextmanager
+def sign_in_lock(base_profile):
+    """Setup and Settings take this lock for a sign-in. Never waits."""
+    profiles = base_profile / "accounts"
+    profiles.mkdir(mode=0o700, exist_ok=True)
+    with (profiles / ".sign-in.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SignInError("A Google sign-in is already in progress.") from None
+        yield profiles
+
+
 def profile_revision(profile):
     """Detect a concurrent manual gws login while the identity is checked."""
     revision = []
@@ -188,13 +237,8 @@ def add_account():
     if base_profile is None:
         raise SignInError("Run Google Calendar setup first.")
 
-    profiles = base_profile / "accounts"
-    profiles.mkdir(mode=0o700, exist_ok=True)
-    with (profiles / ".sign-in.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise SignInError("A Google sign-in is already in progress.") from None
+    with sign_in_lock(base_profile) as profiles:
+        sweep_profiles(base_profile)
         connect(cfg, base_profile, profiles)
 
 
@@ -211,15 +255,18 @@ def connect(cfg, base_profile, profiles):
         if login(client, scopes, lambda url: emit(url=url)) != 0:
             raise SignInError("Google sign-in did not complete. Try again in the browser.")
 
-        auth = client.auth_status()
-        if not set(scopes).issubset(auth.get("scopes") or []):
-            raise SignInError("Calendar access was not granted. Try again and tick the calendar permissions.")
-        email = account_email(auth)
-        if not email or not client.calendars():
-            raise SignInError("Google did not return an account with calendars.")
+        # The deadline ends before record_account: past this point an alarm
+        # could delete a profile that the configuration already names.
+        with budget.deadline(CHECK_SECONDS):
+            auth = client.auth_status()
+            if not set(scopes).issubset(auth.get("scopes") or []):
+                raise SignInError("Calendar access was not granted. Try again and tick the calendar permissions.")
+            email = account_email(auth)
+            if not email or not client.calendars():
+                raise SignInError("Google did not return an account with calendars.")
 
-        revision = profile_revision(base_profile)
-        primary = verified_primary_email(cfg, base_profile)
+            revision = profile_revision(base_profile)
+            primary = verified_primary_email(cfg, base_profile)
         # Keep cancellation from deleting a profile after the config points to it.
         with on_cancel(signal.SIG_IGN):
             result, changed = record_account(cfg, base_profile, revision, primary, email, profile)
@@ -276,13 +323,15 @@ def main(argv=None):
     initial.add_argument("profile")
     initial.add_argument("scopes")
     args = parser.parse_args(argv)
+    budget.cap_memory()
     try:
         with on_cancel(cancel):
             if args.action == "login":
                 return login(Gws(args.profile, binary=args.gws), args.scopes.split(","),
                              open_browser, lambda line: print(line, end="", flush=True))
             if args.action == "status":
-                send_status()
+                with budget.deadline(CHECK_SECONDS):
+                    send_status()
             else:
                 add_account()
         return 0
@@ -290,6 +339,8 @@ def main(argv=None):
         message = "Google sign-in cancelled."
     except budget.TookTooLong:
         message = "Google sign-in timed out. Try again."
+    except MemoryError:
+        message = "Google sign-in needed more than %d MB." % (budget.MAX_MEMORY_BYTES // (1024 * 1024))
     except (SignInError, SyncError, config.ConfigError, OSError, ValueError) as error:
         message = str(error)
     if args.action == "login":

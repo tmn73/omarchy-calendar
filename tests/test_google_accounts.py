@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import unittest.mock
 from datetime import datetime, timezone
 from importlib.util import find_spec
 from pathlib import Path
@@ -245,7 +246,10 @@ else:
         assert args[2] == "--scopes"
         (profile / "credentials.enc").write_text(args[3])
         print("https://accounts.google.com/o/oauth2/auth?redirect_uri=http://localhost:1234",
-              file=sys.stderr)
+              file=sys.stderr, flush=True)
+        if env.get("TEST_LOGIN_WAITS"):
+            (Path.home() / "gws.pid").write_text(str(os.getpid()))
+            time.sleep(60)
     elif args == ["auth", "status"]:
         scopes = (profile / "credentials.enc").read_text().split(",")
         if env.get("TEST_MISSING_SCOPES"):
@@ -356,6 +360,81 @@ else:
         self.assertEqual(current["googlePrimaryEmail"], "work@example.com")
         self.assertEqual(current["googleAccounts"], [])
         self.assertFalse(Path(previous["profile"]).exists())
+
+    def leftover_profiles(self):
+        accounts = self.profile / "accounts"
+        orphan, unmarked = accounts / "account-orphaned", accounts / "account-personal"
+        for path in (orphan, unmarked):
+            path.mkdir(parents=True)
+            (path / "credentials.enc").touch()
+        (orphan / google_setup.PROFILE_MARKER).touch()
+        return orphan, unmarked
+
+    def test_opening_settings_deletes_the_profile_of_an_account_removed_by_hand(self):
+        self.assertEqual(self.command("add")[-1]["result"], "added")
+        cfg = json.loads(self.config_path.read_text())
+        added = Path(cfg["googleAccounts"][0]["profile"])
+        orphan, unmarked = self.leftover_profiles()
+        self.command("status")
+        self.assertTrue(added.is_dir())
+        self.assertFalse(orphan.exists())
+        self.assertTrue(unmarked.is_dir())
+
+        cfg["googleAccounts"] = []
+        self.config_path.write_text(json.dumps(cfg))
+        self.command("status")
+        self.assertFalse(added.exists())
+        self.assertTrue(unmarked.is_dir())
+
+    def test_opening_settings_during_a_sign_in_deletes_nothing(self):
+        orphan, _unmarked = self.leftover_profiles()
+        with google_setup.sign_in_lock(self.profile):
+            self.assertTrue(self.command("status")[0]["available"])
+        self.assertTrue(orphan.is_dir())
+
+    def test_adding_an_account_deletes_a_profile_left_by_a_killed_sign_in(self):
+        orphan, unmarked = self.leftover_profiles()
+        self.assertEqual(self.command("add")[-1]["result"], "added")
+        self.assertFalse(orphan.exists())
+        self.assertTrue(unmarked.is_dir())
+
+    def test_a_killed_sign_in_does_not_leave_gws_listening(self):
+        helper = subprocess.Popen(
+            [GOOGLE_COMMAND, "add"], env={**self.env, "TEST_LOGIN_WAITS": "1"},
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        )
+        self.addCleanup(helper.wait)
+        self.addCleanup(helper.kill)
+        self.assertIn("url", json.loads(helper.stdout.readline()))
+        pid_file = self.root / "gws.pid"
+        for _ in range(250):
+            if pid_file.exists() and pid_file.read_text():
+                break
+            time.sleep(0.02)
+        gws_pid = int(pid_file.read_text())
+        helper.kill()
+        helper.wait()
+
+        def running():
+            try:
+                state = Path(f"/proc/{gws_pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+            except (FileNotFoundError, ProcessLookupError):
+                return False
+            return state != "Z"
+
+        for _ in range(250):
+            if not running():
+                break
+            time.sleep(0.02)
+        if running():
+            os.kill(gws_pid, 9)
+            self.fail("gws outlived the sign-in helper")
+
+    def test_the_sign_in_command_caps_its_heap(self):
+        with unittest.mock.patch.object(google_setup.budget, "cap_memory") as cap, \
+                unittest.mock.patch.object(google_setup, "send_status"):
+            self.assertEqual(google_setup.main(["status"]), 0)
+        cap.assert_called_once_with()
 
     def test_retiring_accounts_preserves_any_active_or_custom_profile(self):
         accounts = self.profile / "accounts"

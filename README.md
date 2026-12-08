@@ -192,6 +192,12 @@ To reconnect an added account, use the same button and select that account
 again. If your OAuth app is still in Testing, add the account as a test user
 in Google Cloud first.
 
+To remove an added account, delete its entry from `googleAccounts` in
+`~/.config/omarchy/calendar-sync.json`. The next time Calendar settings opens,
+the plugin deletes that account's credentials from
+`~/.config/gws-omarchy-calendar/accounts/`. To revoke its access at Google too,
+remove the app at [myaccount.google.com/connections](https://myaccount.google.com/connections).
+
 ## Create and edit events
 
 Off by default. Turn it on and the panel gets a **+** next to the day's
@@ -631,11 +637,12 @@ whatever it sends:
   A calendar that would pass either is skipped with a line in the journal,
   and the others still sync. So is one whose repeat rules could give more
   than 10,000 events in a single day, checked before they are expanded.
-- **512 MB** of heap for the sync and for each change from the panel,
-  however they start: the timer, the setup's test, the panel or a
-  terminal. Helpers such as `gws` keep their own limits.
+- **512 MB** of heap for the sync, for each change from the panel and for
+  the Google sign-in helper, however they start: the timer, the setup, the
+  panel or a terminal. Helpers such as `gws` keep their own limits.
 - **120 s** per sync, 55 s per change from the panel, and 60 s for a helper
-  such as `gws`, `caldir` or a `passwordCommand`. The systemd unit adds
+  such as `gws`, `caldir` or a `passwordCommand`. A Google sign-in gets
+  300 s in the browser, then 120 s to check the account. The systemd unit adds
   `TimeoutStartSec=180` and `MemoryMax=512M` in case the sync cannot stop
   itself. The setup copies the unit, so an install from before 0.9.5 gets
   those two by running the setup again; the limits above apply either way.
@@ -696,6 +703,21 @@ node --test tests/*.test.js
 No dependencies, no dev dependencies. The Python sync is standard library only
 and the QML logic lives in `Model.js` and `QuickAddParser.js`, which load under
 Node precisely so they can be tested.
+
+`vendor/Calendariale.js` is calendariale 0.7.0 from npm, tarball integrity
+`sha512-ZlHfJ+4rGVljy2FT11gp1uqE4no9mPoLYLdFYOBorZy+gvBumkBKJ6JrfQl13LTuBP0AWdua/7iDUFz1o28oaw==`.
+To rebuild it byte for byte, install that package, then bundle this entry with
+esbuild 0.28.2 and put back the four header lines of the current file:
+
+```js
+export { ChineseCalendar } from 'calendariale/dist/calendar/ChineseCalendar.js'
+export { KoreanCalendar } from 'calendariale/dist/calendar/KoreanCalendar.js'
+export { GregorianCalendar } from 'calendariale/dist/calendar/GregorianCalendar.js'
+```
+
+```bash
+esbuild entry.js --bundle --minify --format=iife --global-name=api --outfile=out.js
+```
 
 `Panel.qml` and `BarWidget.qml` are not unit tested. Quickshell widgets need a
 live shell to render, and building that harness would cost more than it catches.

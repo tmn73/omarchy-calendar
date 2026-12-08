@@ -51,3 +51,12 @@ test('weekBlocks: past three columns the rest fold into one +N block', () => {
   assert.deepEqual(shape(blocks.slice(0, 2)), [['a', 0, 3], ['b', 1, 3]])
   assert.deepEqual(blocks[2], { more: 2, column: 2, columns: 3, top: 9, hours: 1 })
 })
+
+test('weekBlocks: a pile of overlapping events stays linear', () => {
+  const pile = Array.from({ length: 100000 }, (_, i) => item('e' + i, 9, 10))
+  const began = Date.now()
+  const blocks = Model.weekBlocks(pile, '2026-08-10')
+  assert.ok(Date.now() - began < 500, 'took ' + (Date.now() - began) + ' ms')
+  assert.deepEqual(blocks.map((b) => [b.more || b.item.title, b.column, b.columns]),
+    [['e0', 0, 3], ['e1', 1, 3], [99998, 2, 3]])
+})

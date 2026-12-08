@@ -139,9 +139,12 @@ function weekBlocks(timed, dayKey) {
     var from = Math.max(start, item.startMs)
     var to = Math.min(end, Math.max(item.endMs, from + WEEK_MIN_BLOCK_MS))
     if (run.length > 0 && from >= runEnd) flush()
+    // Past the drawn columns every event goes to the "+N" block, so one
+    // spare column is enough. Searching every column made a pile of
+    // overlapping events quadratic.
     var column = 0
-    while (column < columnEnds.length && columnEnds[column] > from) column++
-    columnEnds[column] = to
+    while (column < WEEK_MAX_COLUMNS && column < columnEnds.length && columnEnds[column] > from) column++
+    columnEnds[column] = column < WEEK_MAX_COLUMNS ? to : Math.max(columnEnds[column] || 0, to)
     runEnd = run.length === 0 ? to : Math.max(runEnd, to)
     run.push({
       item: item,
