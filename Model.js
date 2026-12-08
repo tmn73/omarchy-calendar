@@ -88,6 +88,72 @@ function daysBetween(fromKey, toKey) {
   return Math.round((Date.UTC(b.year, b.month, b.day) - Date.UTC(a.year, a.month, a.day)) / DAY_MS)
 }
 
+function dayStartMs(key) {
+  var p = partsOfKey(key)
+  return new Date(p.year, p.month, p.day).getTime()
+}
+
+function weekStartKey(key, weekStart) {
+  var p = partsOfKey(key)
+  var weekday = new Date(p.year, p.month, p.day).getDay()
+  return addDays(key, -((weekday - normalizedWeekStart(weekStart, 1) + 7) % 7))
+}
+
+var WEEK_MIN_BLOCK_MS = 20 * 60000
+var WEEK_MAX_COLUMNS = 3
+
+function hourOfDay(ms) {
+  var d = new Date(ms)
+  return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600
+}
+
+function weekBlocks(timed, dayKey) {
+  var start = dayStartMs(dayKey)
+  var end = dayStartMs(addDays(dayKey, 1))
+  var out = []
+  var run = []
+  var columnEnds = []
+  var runEnd = -1
+  var flush = function() {
+    var columns = Math.min(columnEnds.length, WEEK_MAX_COLUMNS)
+    var more = null
+    for (var c = 0; c < run.length; c++) {
+      var block = run[c]
+      block.columns = columns
+      if (columnEnds.length <= WEEK_MAX_COLUMNS || block.column < columns - 1) {
+        out.push(block)
+      } else if (!more) {
+        more = { more: 1, column: columns - 1, columns: columns, top: block.top, hours: block.hours }
+        out.push(more)
+      } else {
+        more.more++
+        more.hours = Math.max(more.top + more.hours, block.top + block.hours) - more.top
+      }
+    }
+    run = []
+    columnEnds = []
+  }
+  for (var i = 0; i < timed.length; i++) {
+    var item = timed[i]
+    if (isNaN(item.startMs) || item.endMs <= start || item.startMs >= end) continue
+    var from = Math.max(start, item.startMs)
+    var to = Math.min(end, Math.max(item.endMs, from + WEEK_MIN_BLOCK_MS))
+    if (run.length > 0 && from >= runEnd) flush()
+    var column = 0
+    while (column < columnEnds.length && columnEnds[column] > from) column++
+    columnEnds[column] = to
+    runEnd = run.length === 0 ? to : Math.max(runEnd, to)
+    run.push({
+      item: item,
+      column: column,
+      top: hourOfDay(from),
+      hours: (to >= end ? 24 : hourOfDay(to)) - hourOfDay(from)
+    })
+  }
+  flush()
+  return out
+}
+
 function stepMonth(year, month, delta) {
   var target = new Date(year, Number(month) + Number(delta), 1)
   return { year: target.getFullYear(), month: target.getMonth() }
@@ -1446,7 +1512,8 @@ var LAYOUT_PRESETS = {
   },
   standard: {
     agendaPlacement: "beside", showYearProgress: false,
-    showShortcutLegend: true, showQuickAdd: true, showNextUp: true, showNowProgress: true, showUpcomingDays: true
+    showShortcutLegend: true, showQuickAdd: true, showNextUp: true, showNowProgress: true, showUpcomingDays: true,
+    showViewSwitch: true
   }
 }
 
