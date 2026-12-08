@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,24 @@ class TestEntryPoints(unittest.TestCase):
             self.assertTrue(any((cache / "omarchy-calendar").rglob("event_cli*.pyc")))
             self.assertTrue(any((cache / "omarchy-calendar").rglob("cli*.pyc")))
 
+
+    def test_scripts_run_the_system_python(self):
+        # pacman installs python-icalendar for /usr/bin/python3. With mise or
+        # pyenv, another python3 comes first on PATH and cannot import it.
+        python_scripts = [f for f in sorted(SYNC_DIR.iterdir())
+                          if f.is_file() and f.read_text(errors="ignore").startswith("#!")
+                          and "python" in f.read_text(errors="ignore").splitlines()[0]]
+        self.assertTrue(python_scripts)
+        for script in python_scripts:
+            with self.subTest(script=script.name):
+                self.assertEqual(script.read_text().splitlines()[0], "#!/usr/bin/python3")
+
+    def test_setup_runs_the_system_python(self):
+        setup = (SYNC_DIR / "setup").read_text()
+        self.assertIn("PYTHON=/usr/bin/python3\n", setup)
+        calls = [line for line in setup.splitlines()
+                 if re.search(r'(^|[\s|(])python3 -', line)]
+        self.assertEqual(calls, [])
 
 if __name__ == "__main__":
     unittest.main()

@@ -654,6 +654,7 @@ systemctl --user list-timers omarchy-calendar-sync.timer
 | `403 insufficient scopes` | The calendar scope was never granted. Check `gws auth status`; if it only lists `openid` and `email`, declare the scope under Data Access in the console, then run `sync/setup` again |
 | `401 invalid_grant` | The refresh token expired. Almost always an app left in Testing, which caps refresh tokens at seven days. Publish it, then log in again |
 | `gws is not installed or not on PATH` from the timer, but it works in your terminal | `gwsPath` is not absolute. `sync/setup` writes it for you |
+| `No module named 'icalendar'` during `sync/setup --ics` or `--caldav`, with mise or pyenv | pacman installs the iCal modules for `/usr/bin/python3`, and setup used to run the first `python3` on your PATH. Update the plugin, or run `PATH=/usr/bin:$PATH sync/setup --ics` |
 | "Write access not granted" in the event form | The token has no `calendar.events` scope. See [Create and edit events](#create-and-edit-events) |
 | `refused the sign-in` on the CalDAV backend | For iCloud, the password must be an app-specific one, not your Apple ID password. Revoking it at account.apple.com also ends here. Run `sync/setup --caldav` again |
 | `redirected to … which gets no password` on the CalDAV backend | The address in `url` redirects to another server, often from `/.well-known/caldav`. Put the server's own CalDAV address in `url` |
