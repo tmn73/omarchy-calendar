@@ -41,6 +41,10 @@ PROFILE="${PROFILE:-$HOME/.config/gws-omarchy-calendar}"
 GCLOUD_CONFIG="${GCLOUD_CONFIG:-omarchy-calendar}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SYNC_BIN="$SCRIPT_DIR/omarchy-calendar-sync"
+# pacman installs python-icalendar for the system Python. A version manager
+# such as mise or pyenv can put another python3 first on PATH, and that one
+# does not see it. Every script here runs the system Python by name.
+PYTHON=/usr/bin/python3
 CONFIG="$HOME/.config/omarchy/calendar-sync.json"
 SCOPE="https://www.googleapis.com/auth/calendar.readonly"
 # Lets the widget create, edit and delete events. It cannot change sharing
@@ -90,7 +94,7 @@ EOF
 
 # Keep settings written by another setup while this one tested its source.
 commit_setup_candidate() {
-  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 - "$CONFIG" "$@" <<'PYEOF'
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" "$PYTHON" - "$CONFIG" "$@" <<'PYEOF'
 import sys
 
 from omarchy_calendar_sync import config
@@ -114,7 +118,7 @@ PYEOF
 
 setup_ics() {
   step "Reading your calendar from its secret iCal address"
-  if ! python3 -c 'import icalendar, recurring_ical_events' 2>/dev/null; then
+  if ! "$PYTHON" -c 'import icalendar, recurring_ical_events' 2>/dev/null; then
     echo "  Installing python-icalendar and python-recurring-ical-events"
     sudo pacman -S --needed --noconfirm python-icalendar python-recurring-ical-events
   fi
@@ -142,7 +146,7 @@ EOF
     # every user on the machine through ps, and the address is a password.
     # No .pyc either: the shell reloads the plugin when its folder changes.
     local problem
-    problem=$(printf '%s' "$line" | PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -c \
+    problem=$(printf '%s' "$line" | PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" "$PYTHON" -c \
       'import sys; from omarchy_calendar_sync.ics import url_problem; print(url_problem(sys.stdin.read()))')
     if [ -n "$problem" ]; then
       printf '  Not this one: %s\n' "$problem"
@@ -162,7 +166,7 @@ EOF
   trap 'rm -f "$SETUP_CANDIDATE"' EXIT
   # The addresses go in on file descriptor 3 and the program on stdin. As
   # arguments, they would show to every user on the machine through ps.
-  python3 - "$CONFIG" "$SETUP_CANDIDATE" "$identity" 3< <(printf '%s\n' "${urls[@]}") <<'PYEOF'
+  "$PYTHON" - "$CONFIG" "$SETUP_CANDIDATE" "$identity" 3< <(printf '%s\n' "${urls[@]}") <<'PYEOF'
 import json, os, pathlib, sys
 
 path, candidate = pathlib.Path(sys.argv[1]), sys.argv[2]
@@ -206,7 +210,7 @@ write_caldav_config() {
   local dest=$1 url=$2 username=$3 password=$4
   shift 4
   # The password goes in on file descriptor 3, as the iCal addresses do.
-  python3 - "$CONFIG" "$dest" "$url" "$username" "$WRITE" "$@" 3< <(printf '%s' "$password") <<'PY'
+  "$PYTHON" - "$CONFIG" "$dest" "$url" "$username" "$WRITE" "$@" 3< <(printf '%s' "$password") <<'PY'
 import json, os, pathlib, sys
 
 path, dest = pathlib.Path(sys.argv[1]), sys.argv[2]
@@ -238,7 +242,7 @@ PY
 
 setup_caldav() {
   step "Reading and writing your calendars over CalDAV"
-  if ! python3 -c 'import icalendar, recurring_ical_events' 2>/dev/null; then
+  if ! "$PYTHON" -c 'import icalendar, recurring_ical_events' 2>/dev/null; then
     echo "  Installing python-icalendar and python-recurring-ical-events"
     sudo pacman -S --needed --noconfirm python-icalendar python-recurring-ical-events
   fi
@@ -262,7 +266,7 @@ EOF
   # to a server on this machine. The sync's own check decides, as a shell
   # pattern would let http://localhost:x@elsewhere/ through.
   local problem
-  problem=$(printf '%s' "$url" | PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" python3 -c \
+  problem=$(printf '%s' "$url" | PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" "$PYTHON" -c \
     'import sys; from omarchy_calendar_sync.caldav import url_problem; print(url_problem(sys.stdin.read().strip()))') \
     || problem="the address could not be checked"
   if [ -n "$problem" ]; then
@@ -358,7 +362,7 @@ fi
 # A second run must not turn writing off behind the user's back: the
 # question defaults to what the config already says, and without a
 # terminal the config's value stands.
-CURRENT_WRITE=$(python3 -c '
+CURRENT_WRITE=$("$PYTHON" -c '
 import json, pathlib, sys
 try:
     print("1" if json.loads(pathlib.Path(sys.argv[1]).read_text()).get("write") is True else "0")
@@ -595,7 +599,7 @@ step "Verifying calendar access"
 # Surface a real error rather than reading `items` out of an error body and
 # reporting it as zero calendars.
 GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$PROFILE" "$GWS" calendar calendarList list 2>/dev/null \
-  | python3 -c '
+  | "$PYTHON" -c '
 import json, sys
 
 payload = json.load(sys.stdin)
@@ -643,7 +647,7 @@ EOF
 fi
 mkdir -p "$(dirname "$CONFIG")"
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$SCRIPT_DIR" \
-  python3 - "$CONFIG" "$gws_path" "$PROFILE" "$WRITE" 3<<<"$granted" <<'PYEOF'
+  "$PYTHON" - "$CONFIG" "$gws_path" "$PROFILE" "$WRITE" 3<<<"$granted" <<'PYEOF'
 import json, os, pathlib, sys
 from omarchy_calendar_sync import config
 from omarchy_calendar_sync.cli import write_atomic
