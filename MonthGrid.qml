@@ -21,6 +21,7 @@ Column {
   property string selectedDayKey: ""
   property string monthLabel: ""
   property string weekStartTooltip: ""
+  property var dayPreview: function(key) { return null }
 
   signal daySelected(string key)
   signal weekStartToggled()
@@ -222,6 +223,25 @@ Column {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.daySelected(dayCell.modelData.key)
+                onExited: { dayTip.held = true; holdTimer.restart() }
+              }
+
+              // Leaving the cell for the tooltip crosses a small gap; this
+              // keeps the tooltip up long enough to reach it.
+              Timer {
+                id: holdTimer
+                interval: 250
+                onTriggered: dayTip.held = false
+              }
+
+              // The preview is computed only while shown, so 42 cells do not
+              // each format a list nobody is looking at.
+              DayTooltip {
+                id: dayTip
+                property bool held: false
+                show: dayCell.modelData.hasEvent && (dayMouse.containsMouse || held || cardHovered)
+                preview: show ? root.dayPreview(dayCell.modelData.key) : null
+                fontFamily: root.fontFamily
               }
             }
           }

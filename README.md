@@ -30,6 +30,8 @@ time away for an event title would be a downgrade you pay for all day.
 - **Three columns.** The month grid you know on the left, the day's agenda in
   the middle, and the selected event's details on the right. The details
   column only opens when you click something
+- **A day at a glance.** Hover a day in the month grid to see its events in
+  their calendar colors. The list scrolls when the day is busy
 - **Your layout.** Settings › Panel picks a preset or turns each block on
   or off: year progress, the shortcut legend (a keyboard icon beside the settings button), quick add, the next up card
   and its progress bar, and the upcoming days. Standard shows them all. Minimal is one narrow
