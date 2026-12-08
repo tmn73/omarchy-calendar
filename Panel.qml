@@ -57,6 +57,31 @@ Panel {
     return Qt.formatDateTime(new Date(ms), root.eventTimeFormat)
   }
 
+  // What the month grid's tooltip shows for a day, formatted: a heading like
+  // the agenda's, then the day's events. The tooltip scrolls, so the cap is
+  // only a guard against a day full of imported noise.
+  function dayPreview(key) {
+    var preview = Model.dayPreview(root.eventIndex, key, 50, root.nowMs)
+    var relative = Model.relativeDayLabel(key, root.todayKey, root.language)
+    var date = root.formatDate(Model.dateFromKey(key, root.today), "long")
+    return {
+      heading: relative !== "" ? relative + " · " + date : date,
+      rows: preview.rows.map(function(row) {
+        return {
+          title: row.title || root.tr("common.noTitle"),
+          allDay: row.allDay,
+          time: row.startMs === null ? "→" : root.formatTime(row.startMs),
+          color: row.color,
+          past: row.past,
+          current: row.current
+        }
+      }),
+      more: preview.more,
+      moreText: Strings.trn(root.language, "agenda.more", preview.more),
+      timeSample: root.formatTime(new Date(2000, 0, 1, 22, 0).getTime())
+    }
+  }
+
   // ---- Today. SystemClock keeps this honest across midnight while the
   //      panel is open. open() resets it, so a closed panel catches up
   //      when it shows.
@@ -1071,6 +1096,7 @@ Panel {
                 selectedDayKey: root.selectedDayKey
                 monthLabel: root.formatDate(root.viewDate, "month")
                 weekStartTooltip: root.tr(Model.toggledWeekStart(root.weekStart) === 1 ? "week.startMonday" : "week.startSunday")
+                dayPreview: function(key) { return root.dayPreview(key) }
                 onDaySelected: function(key) { root.selectDay(key) }
                 onWeekStartToggled: root.toggleWeekStart()
                 onMonthStepped: function(delta) { root.moveMonth(delta) }

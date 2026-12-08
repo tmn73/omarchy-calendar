@@ -925,6 +925,31 @@ function sortedItems(events) {
   return { allDay: allDay, timed: timed }
 }
 
+// One day's events for the month grid's tooltip: all-day events first, then
+// timed ones by start. An event that began the day before has no start on
+// this day, so its startMs is null. `past` marks what ended before nowMs,
+// `current` a timed event that runs at nowMs.
+// The rest past `limit` is only counted.
+function dayPreview(index, key, limit, nowMs) {
+  var sections = sortedItems(eventsForDateKey(index, key))
+  var items = sections.allDay.concat(sections.timed)
+  var max = Math.max(0, Number(limit) || 0)
+  var dayStart = dayStartMs(key)
+  var rows = []
+  for (var i = 0; i < Math.min(max, items.length); i++) {
+    var item = items[i]
+    rows.push({
+      title: item.displayTitle,
+      allDay: item.allDay === true,
+      startMs: !item.allDay && item.startMs >= dayStart ? item.startMs : null,
+      color: item.color || "",
+      past: !isNaN(item.endMs) && item.endMs <= nowMs,
+      current: !item.allDay && item.startMs <= nowMs && nowMs < item.endMs
+    })
+  }
+  return { rows: rows, more: Math.max(0, items.length - max) }
+}
+
 // One day of the agenda. Every item is the event plus kind, done,
 // displayTitle, startMs, endMs and phase. nowIndex is where the now line
 // goes in `timed` (see nowLineIndex), or -1 on any day but today.
