@@ -234,8 +234,8 @@ Column {
                 onTriggered: dayTip.held = false
               }
 
-              // Built only while hovered, so 42 cells do not each format a
-              // list nobody is looking at.
+              // The preview is computed only while shown, so 42 cells do not
+              // each format a list nobody is looking at.
               DayTooltip {
                 id: dayTip
                 property bool held: false

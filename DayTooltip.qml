@@ -15,7 +15,9 @@ import qs.Ui
 // (QTBUG-63644), so it could never tell that the mouse is on it.
 //
 // `preview` is { heading, rows, more, moreText, timeSample }, where each row
-// is { title, allDay, time, color, past, current }, already formatted.
+// is { title, allDay, time, color, past, current, struck }, already formatted.
+// A struck row is a finished task or a declined event, shown as the agenda
+// shows them: faded and crossed out.
 Popup {
   id: root
 
@@ -23,6 +25,10 @@ Popup {
   // ToolTip, and closes at once.
   property bool show: false
   property var preview: null
+  // Chosen when it opens: below the cell, or above it when the window ends
+  // first. Pushed back inside the window, it would cover the cell and take
+  // its click.
+  property bool above: false
   property string fontFamily: Style.font.family
 
   readonly property color foreground: Commons.Color.tooltip.text
@@ -36,7 +42,7 @@ Popup {
   padding: 0
   margins: Style.space(4)
   x: Math.round((parent ? parent.width : 0) / 2 - width / 2)
-  y: parent ? parent.height + Style.space(2) : 0
+  y: !parent ? 0 : above ? -height - Style.space(2) : parent.height + Style.space(2)
   closePolicy: Popup.NoAutoClose
   focus: false
   modal: false
@@ -52,7 +58,12 @@ Popup {
   Timer {
     id: openTimer
     interval: 300
-    onTriggered: root.open()
+    onTriggered: {
+      var cellTop = root.parent.mapToItem(null, 0, 0).y
+      var roomBelow = root.parent.Window.height - (cellTop + root.parent.height)
+      root.above = root.height + Style.space(2) + root.margins > roomBelow && cellTop > roomBelow
+      root.open()
+    }
   }
 
   background: BorderSurface {
@@ -130,7 +141,7 @@ Popup {
                 Layout.fillWidth: true
                 implicitWidth: rowContent.implicitWidth
                 implicitHeight: root.rowHeight
-                opacity: modelData.past ? 0.45 : 1
+                opacity: modelData.past || modelData.struck ? 0.45 : 1
 
                 Rectangle {
                   visible: row.modelData.allDay
@@ -173,7 +184,8 @@ Popup {
                     width: Math.min(implicitWidth, root.titleWidth)
                     elide: Text.ElideRight
                     text: row.modelData.title
-                    font.bold: row.modelData.current
+                    font.bold: row.modelData.current && !row.modelData.struck
+                    font.strikeout: row.modelData.struck
                   }
                 }
               }

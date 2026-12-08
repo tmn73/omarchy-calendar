@@ -73,7 +73,8 @@ Panel {
           time: row.startMs === null ? "→" : root.formatTime(row.startMs),
           color: row.color,
           past: row.past,
-          current: row.current
+          current: row.current,
+          struck: row.done || row.declined
         }
       }),
       more: preview.more,

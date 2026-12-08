@@ -58,3 +58,19 @@ test('dayPreview: marks the event that runs now', () => {
   const rows = preview([timed('Lunch', 11, 13), timed('Review', 14, 15)]).rows
   assert.deepEqual(rows.map((r) => [r.title, r.current]), [['Lunch', true], ['Review', false]])
 })
+
+test('dayPreview: an all-day event is never past, as in the agenda', () => {
+  const nextDay = new Date(2026, 11, 9, 12, 0).getTime()
+  const [row] = Model.dayPreview(Model.indexEventsByDate([allDay('Retreat')]), DAY, 5, nextDay).rows
+  assert.equal(row.past, false)
+})
+
+test('dayPreview: flags a finished task and a declined event', () => {
+  const rows = preview([
+    { ...timed('✓ Send invoice', 9, 10) },
+    { ...timed('Offsite', 14, 15), responseStatus: 'declined' },
+    timed('Review', 16, 17)
+  ]).rows
+  assert.deepEqual(rows.map((r) => [r.title, r.done, r.declined]),
+    [['Send invoice', true, false], ['Offsite', false, true], ['Review', false, false]])
+})

@@ -927,9 +927,9 @@ function sortedItems(events) {
 
 // One day's events for the month grid's tooltip: all-day events first, then
 // timed ones by start. An event that began the day before has no start on
-// this day, so its startMs is null. `past` marks what ended before nowMs,
-// `current` a timed event that runs at nowMs.
-// The rest past `limit` is only counted.
+// this day, so its startMs is null. `past` and `current` follow the agenda's
+// eventPhase, so an all-day event is never past. `done` and `declined` are
+// the two states the agenda strikes out. The rest past `limit` is only counted.
 function dayPreview(index, key, limit, nowMs) {
   var sections = sortedItems(eventsForDateKey(index, key))
   var items = sections.allDay.concat(sections.timed)
@@ -938,13 +938,16 @@ function dayPreview(index, key, limit, nowMs) {
   var rows = []
   for (var i = 0; i < Math.min(max, items.length); i++) {
     var item = items[i]
+    var phase = eventPhase(item, nowMs)
     rows.push({
       title: item.displayTitle,
       allDay: item.allDay === true,
       startMs: !item.allDay && item.startMs >= dayStart ? item.startMs : null,
       color: item.color || "",
-      past: !isNaN(item.endMs) && item.endMs <= nowMs,
-      current: !item.allDay && item.startMs <= nowMs && nowMs < item.endMs
+      past: phase === "past",
+      current: phase === "now",
+      done: item.done === true,
+      declined: isDeclined(item)
     })
   }
   return { rows: rows, more: Math.max(0, items.length - max) }
