@@ -46,10 +46,9 @@ class TestEntryPoints(unittest.TestCase):
 
     def test_setup_runs_the_system_python(self):
         setup = (SYNC_DIR / "setup").read_text()
-        self.assertIn("PYTHON=/usr/bin/python3\n", setup)
-        calls = [line for line in setup.splitlines()
-                 if re.search(r'(^|[\s|(])python3 -', line)]
-        self.assertEqual(calls, [])
+        code = [line for line in setup.splitlines() if not line.lstrip().startswith("#")]
+        named = [line for line in code if re.search(r"\bpython3\b", line)]
+        self.assertEqual(named, ["PYTHON=/usr/bin/python3"])
 
 if __name__ == "__main__":
     unittest.main()
