@@ -967,17 +967,24 @@ Panel {
       onTextKey: function(t) { if (!root.formOpen) root.handleTextKey(t) }
 
       // The focus target. It sees keys before the catcher, which reads j and
-      // k as arrows; here they step through the day's items instead.
+      // k as arrows; here they step through the day's items instead. The
+      // catcher matches the character a key types, so a key of a layout in
+      // another script is read here, by its position, and stops here.
       Item {
         id: keyFocus
         focus: true
         Keys.onPressed: function(event) {
           if (keyCatcher.blocked || root.formOpen) return
           if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
-          if (event.text === "j" || event.text === "k") {
-            root.stepItem(event.text === "j" ? 1 : -1)
-            event.accepted = true
+          var t = Model.shortcutText(event.text, event.nativeScanCode, !!(event.modifiers & Qt.ShiftModifier))
+          if (t === "j" || t === "k") root.stepItem(t === "j" ? 1 : -1)
+          else if (t === event.text) return
+          else if (t === "h" || t === "l") {
+            // As the catcher does: a mirrored panel swaps the two.
+            root.moveSelectedDay((t === "l") !== keyCatcher.LayoutMirroring.enabled ? 1 : -1)
           }
+          else root.handleTextKey(t)
+          event.accepted = true
         }
       }
 
