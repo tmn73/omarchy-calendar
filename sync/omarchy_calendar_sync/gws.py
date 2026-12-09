@@ -89,12 +89,23 @@ def _subprocess_runner(argv, env):
     return completed.returncode, completed.stdout, completed.stderr
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    # Google's APIs answer without redirects. urllib would follow one with
+    # the Authorization header, to whatever host it names, so a redirect is
+    # returned as its status instead.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def _https(method, url, headers, data):
     """One request: (status, body text). An HTTP error status is a reply,
     not an exception; only a request that never got one raises."""
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
+        with _OPENER.open(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
             return response.status, read_body(response).decode("utf-8", "replace")
     except urllib.error.HTTPError as error:
         return error.code, read_at_most(error, MAX_ERROR_BYTES).decode("utf-8", "replace")

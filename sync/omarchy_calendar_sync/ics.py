@@ -19,6 +19,7 @@ on a machine without python-icalendar and python-recurring-ical-events.
 
 import base64
 import hashlib
+import ipaddress
 import re
 import urllib.error
 import urllib.parse
@@ -171,14 +172,62 @@ def parse_feeds(raw):
     return feeds
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    # urllib would follow a redirect to any address, and read the whole body
+    # of each redirect answer first. _http_get follows them itself, one
+    # checked hop at a time, and never reads a redirect body.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+MAX_REDIRECTS = 5
+_REDIRECT_CODES = (301, 302, 303, 307, 308)
+
+
+def _private_host(url):
+    """This machine or a local network, named or by address."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_private or address.is_loopback or address.is_link_local or address.is_unspecified
+
+
+def _redirect_target(current, location):
+    """Where a redirect may lead: https, and to this machine or a local
+    network only from there. A ValueError, so calendars() skips only this
+    feed."""
+    target = urllib.parse.urljoin(current, location)
+    if _local_http(current) and _local_http(target):
+        return target
+    if not target.startswith("https://"):
+        raise ValueError("the feed redirected to %s, which is not https" % redact(target))
+    if _private_host(target) and not _private_host(current):
+        raise ValueError("the feed redirected to %s, a local address" % redact(target))
+    return target
+
+
 def _http_get(url):
     if not url.startswith("https://") and not _local_http(url):
         # A ValueError, so calendars() skips only this feed.
         raise ValueError("plain http would send the secret address in clear; use https")
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT) as response:
-        # ResponseTooLarge is a ValueError, so calendars() skips only this feed.
-        return read_body(response)
+    for _hop in range(MAX_REDIRECTS + 1):
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        try:
+            with _OPENER.open(request, timeout=FETCH_TIMEOUT) as response:
+                # ResponseTooLarge is a ValueError, so calendars() skips only this feed.
+                return read_body(response)
+        except urllib.error.HTTPError as error:
+            location = error.headers.get("Location") if error.code in _REDIRECT_CODES else None
+            error.close()
+            if not location:
+                raise
+            url = _redirect_target(url, location)
+    raise ValueError("the feed redirected more than %d times" % MAX_REDIRECTS)
 
 
 def to_node(value, local_tz):

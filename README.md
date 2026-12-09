@@ -651,7 +651,13 @@ whatever it sends:
   itself. The setup copies the unit, so an install from before 0.9.5 gets
   those two by running the setup again; the limits above apply either way.
 - The secret iCal address goes over https only, or plain http to this
-  machine, because the address is the password.
+  machine, because the address is the password. A feed may redirect 5
+  times at most, each time to https, and never from the internet to this
+  machine or a local network. The body of a redirect is not read. The
+  Google API client follows no redirect, so its token goes to Google only.
+- **500 characters** for a title or a place, 1,500 for a description,
+  200 for a calendar name and 2,048 for a link; a longer link is dropped.
+  The events file is refused past **32 MB**, and the last good one stays.
 
 ## Troubleshooting
 

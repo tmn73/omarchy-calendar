@@ -14,6 +14,23 @@ from .plaintext import description_text
 
 NO_TITLE = "(no title)"
 
+# A calendar source is someone else's server, and every row repeats these
+# fields once for each day the event covers. These caps keep one event from
+# filling the events file; contract.MAX_DOCUMENT_BYTES caps the whole file.
+TITLE_LIMIT = 500
+LOCATION_LIMIT = 500
+NAME_LIMIT = 200
+URL_LIMIT = 2048
+# An id is cut by no one: a longer one leaves the event out, since a cut id
+# would edit the wrong event or none.
+ID_LIMIT = 1024
+REMINDER_LIMIT = 10
+
+
+def _clip(value, limit):
+    text = str(value or "")
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
 
 def _https_only(value):
     """The URL if the widget may launch it, else blank.
@@ -22,7 +39,7 @@ def _https_only(value):
     anything else is dropped rather than handed to the widget.
     """
     text = str(value or "").strip()
-    return text if is_https_url(text) else ""
+    return text if len(text) <= URL_LIMIT and is_https_url(text) else ""
 
 
 # Video links written into an event's text rather than attached as a
@@ -114,7 +131,7 @@ def _popup_minutes(entries):
         value = entry.get("minutes")
         if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
             minutes.add(value)
-    return sorted(minutes)
+    return sorted(minutes)[:REMINDER_LIMIT]
 
 
 def _reminders(gevent, calendar):
@@ -176,8 +193,11 @@ def normalize_event(gevent, calendar, tz, window=None):
     if not all_day and end_dt < start_dt:
         return []
 
-    title = (gevent.get("summary") or "").strip() or NO_TITLE
-    location = gevent.get("location") or ""
+    event_id = str(gevent.get("id", ""))
+    if len(event_id) > ID_LIMIT:
+        return []
+    title = _clip((gevent.get("summary") or "").strip(), TITLE_LIMIT) or NO_TITLE
+    location = _clip(gevent.get("location"), LOCATION_LIMIT)
     start_iso = start_dt.isoformat()
     end_iso = end_dt.isoformat()
 
@@ -185,16 +205,16 @@ def normalize_event(gevent, calendar, tz, window=None):
     event_url = _https_only(gevent.get("htmlLink"))
     account = calendar.get("googleAccount")
     account_hint = {"googleAccount": account} if (meeting_url or event_url) and account else {}
-    event_type = str(gevent.get("eventType") or "")
+    event_type = _clip(gevent.get("eventType"), NAME_LIMIT)
     response_status = _response_status(gevent)
     description = description_text(gevent.get("description"))
     reminders = _reminders(gevent, calendar)
 
     return [
         {
-            "id": gevent.get("id", ""),
+            "id": event_id,
             "calendarId": calendar["id"],
-            "calendarName": calendar["name"],
+            "calendarName": _clip(calendar["name"], NAME_LIMIT),
             "color": calendar["color"],
             "dateKey": day.isoformat(),
             "start": start_iso,

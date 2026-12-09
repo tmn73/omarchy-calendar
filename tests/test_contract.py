@@ -148,3 +148,19 @@ class TestHttpsUrl(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDocumentSize(unittest.TestCase):
+    def test_a_document_past_the_size_cap_is_refused(self):
+        from unittest import mock
+        row = {
+            "id": "e1", "calendarId": "c", "calendarName": "C", "color": "#123456",
+            "dateKey": "2026-08-10", "start": "2026-08-10T09:00:00-05:00",
+            "end": "2026-08-10T10:00:00-05:00", "allDay": False, "title": "t" * 400,
+            "location": "", "meetingUrl": "",
+        }
+        doc = contract.build_document([dict(row) for _ in range(50)], "2026-08-10T00:00:00+00:00", "gws/0.13.2")
+        self.assertEqual(contract.validate(doc), [])
+        with mock.patch.object(contract, "MAX_DOCUMENT_BYTES", 10_000):
+            self.assertEqual(len(contract.validate(doc)), 1)
+            self.assertIn("more than", contract.validate(doc)[0])

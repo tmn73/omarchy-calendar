@@ -5,10 +5,14 @@ This module is the single source of truth for the shape of
 import it, so the schema can never drift between them.
 """
 
+import json
 import re
 from pathlib import Path
 
 CONTRACT_VERSION = 1
+# The bar loads the whole file on every change. The sync's row cap and the
+# per-field caps in normalize keep a real calendar far below this.
+MAX_DOCUMENT_BYTES = 32 * 1024 * 1024
 CONTRACT_PATH = Path.home() / ".local" / "state" / "omarchy" / "calendar-events.json"
 
 EVENT_FIELDS = (
@@ -108,6 +112,13 @@ def validate(doc):
 
     for index, event in enumerate(events):
         problems.extend(_validate_event(index, event))
+
+    if not problems:
+        # Measured as write_atomic writes it.
+        size = len(json.dumps(doc, ensure_ascii=False, indent=2).encode("utf-8"))
+        if size > MAX_DOCUMENT_BYTES:
+            problems.append("document is %d MB, more than %d MB"
+                            % (size // (1024 * 1024), MAX_DOCUMENT_BYTES // (1024 * 1024)))
 
     return problems
 

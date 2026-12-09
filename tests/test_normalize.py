@@ -434,3 +434,28 @@ class TestWindow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFieldCaps(unittest.TestCase):
+    def test_long_fields_from_the_server_are_cut_or_dropped(self):
+        huge = "x" * 1_000_000
+        event = timed(
+            "2026-08-10T19:15:00-05:00", "2026-08-10T20:15:00-05:00",
+            summary=huge, location=huge, description=huge, eventType=huge,
+            htmlLink="https://calendar.example/" + huge,
+            reminders={"useDefault": False,
+                       "overrides": [{"method": "popup", "minutes": m} for m in range(1000)]},
+        )
+        row, = normalize.normalize_event(event, {**CAL, "name": huge}, BOGOTA)
+        self.assertEqual(len(row["title"]), normalize.TITLE_LIMIT)
+        self.assertEqual(len(row["location"]), normalize.LOCATION_LIMIT)
+        self.assertEqual(len(row["calendarName"]), normalize.NAME_LIMIT)
+        self.assertEqual(len(row["eventType"]), normalize.NAME_LIMIT)
+        self.assertEqual(row["eventUrl"], "")
+        self.assertEqual(len(row["reminders"]), normalize.REMINDER_LIMIT)
+        self.assertLess(len(str(row)), 10_000)
+
+    def test_an_event_with_an_id_too_long_to_keep_is_left_out(self):
+        event = timed("2026-08-10T19:15:00-05:00", "2026-08-10T20:15:00-05:00",
+                      id="x" * (normalize.ID_LIMIT + 1))
+        self.assertEqual(normalize.normalize_event(event, CAL, BOGOTA), [])
