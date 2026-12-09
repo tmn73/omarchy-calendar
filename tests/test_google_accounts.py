@@ -248,7 +248,10 @@ else:
         print("https://accounts.google.com/o/oauth2/auth?redirect_uri=http://localhost:1234",
               file=sys.stderr, flush=True)
         if env.get("TEST_LOGIN_WAITS"):
-            (Path.home() / "gws.pid").write_text(str(os.getpid()))
+            # Like the npm launcher: the real binary runs as a child.
+            import subprocess
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            (Path.home() / "gws.pid").write_text("%d %d" % (os.getpid(), child.pid))
             time.sleep(60)
     elif args == ["auth", "status"]:
         scopes = (profile / "credentials.enc").read_text().split(",")
@@ -435,27 +438,68 @@ else:
         self.assertIn("url", json.loads(helper.stdout.readline()))
         pid_file = self.root / "gws.pid"
         for _ in range(250):
-            if pid_file.exists() and pid_file.read_text():
+            if pid_file.exists() and len(pid_file.read_text().split()) == 2:
                 break
             time.sleep(0.02)
-        gws_pid = int(pid_file.read_text())
+        pids = [int(pid) for pid in pid_file.read_text().split()]
         helper.kill()
         helper.wait()
 
-        def running():
+        def running(pid):
             try:
-                state = Path(f"/proc/{gws_pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+                state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
             except (FileNotFoundError, ProcessLookupError):
                 return False
             return state != "Z"
 
         for _ in range(250):
-            if not running():
+            if not any(running(pid) for pid in pids):
                 break
             time.sleep(0.02)
-        if running():
-            os.kill(gws_pid, 9)
-            self.fail("gws outlived the sign-in helper")
+        left = [pid for pid in pids if running(pid)]
+        for pid in left:
+            os.kill(pid, 9)
+        self.assertEqual(left, [], "gws or its child outlived the sign-in helper")
+
+    def test_remove_gives_up_on_a_held_config_lock_and_can_be_cancelled(self):
+        self.assertEqual(self.command("add")[-1]["result"], "added")
+        before = self.config_path.read_bytes()
+        with config.locked_path(self.config_path):
+            began = time.monotonic()
+            with unittest.mock.patch.object(google_setup, "LOCK_SECONDS", 0.3), \
+                    unittest.mock.patch.object(config, "CONFIG_PATH", self.config_path), \
+                    unittest.mock.patch.dict(os.environ, {"HOME": str(self.root)}):
+                with self.assertRaisesRegex(config.ConfigError, "another program"):
+                    google_setup.remove_account("work@example.com")
+            self.assertLess(time.monotonic() - began, 5)
+
+            helper = subprocess.Popen(
+                [GOOGLE_COMMAND, "remove"], env=self.env, stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            )
+            self.addCleanup(helper.kill)
+            helper.stdin.write("work@example.com\n")
+            helper.stdin.close()
+            time.sleep(0.5)
+            helper.terminate()
+            self.assertEqual(helper.wait(timeout=3), 1)
+            self.assertIn("cancelled", helper.stdout.read())
+        self.assertEqual(self.config_path.read_bytes(), before)
+        lock = self.config_path.with_name(self.config_path.name + ".lock")
+        self.assertEqual(lock.stat().st_mode & 0o777, 0o600)
+
+    def test_a_deadline_in_the_primary_check_ends_the_run(self):
+        cfg = config.load(self.config_path)
+        with unittest.mock.patch.object(google_setup.Gws, "auth_status",
+                                        side_effect=budget.TookTooLong("gave up")):
+            with self.assertRaises(budget.TookTooLong):
+                google_setup.verified_primary_email(cfg, self.profile)
+
+    def test_the_browser_opened_by_setup_gets_its_own_memory_limits(self):
+        with unittest.mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-test"}), \
+                unittest.mock.patch.object(google_setup.subprocess, "Popen") as popen:
+            google_setup.open_browser("https://accounts.google.com/o/oauth2/auth?x=1")
+        self.assertIs(popen.call_args.kwargs["preexec_fn"], budget.uncap_memory)
 
     def test_the_sign_in_command_caps_its_heap(self):
         with unittest.mock.patch.object(google_setup.budget, "cap_memory") as cap, \

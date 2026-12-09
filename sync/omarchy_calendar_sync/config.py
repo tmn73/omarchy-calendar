@@ -7,6 +7,8 @@ with no file at all.
 import copy
 import fcntl
 import json
+import os
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -80,12 +82,28 @@ def read(path=None, *, recover_invalid_json=False):
 
 
 @contextmanager
-def locked_path(path=None):
-    """Serialize setup commits against the destination, including symlink targets."""
+def locked_path(path=None, timeout=None):
+    """Serialize setup commits against the destination, including symlink targets.
+    With a timeout, give up after that many seconds instead of waiting."""
     path = (CONFIG_PATH if path is None else Path(path)).resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.with_name(path.name + ".lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    # Owner only: flock needs no write access, so a lock file that others
+    # can read is a lock that another account can hold.
+    fd = os.open(path.with_name(path.name + ".lock"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a") as lock:
+        os.fchmod(fd, 0o600)
+        if timeout is None:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        else:
+            give_up = time.monotonic() + timeout
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= give_up:
+                        raise ConfigError("another program is changing %s. Try again." % path.name) from None
+                    time.sleep(0.1)
         yield path
 
 

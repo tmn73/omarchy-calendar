@@ -2,7 +2,6 @@
 
 import argparse
 import contextlib
-import ctypes
 import fcntl
 import json
 import os
@@ -22,6 +21,8 @@ SIGN_IN_SECONDS = 300
 # For the gws calls that check an account: each one also has the 60 s
 # helper timeout, and the whole check stops here.
 CHECK_SECONDS = 120
+# Remove and the end of Add wait this long for the configuration file.
+LOCK_SECONDS = 10
 SYNC_UNIT = "omarchy-calendar-sync.service"
 PROFILE_MARKER = ".omarchy-calendar-profile"
 
@@ -58,24 +59,32 @@ def on_cancel(handler):
             signal.signal(sig, old_handler)
 
 
-PR_SET_PDEATHSIG = 1
+# Runs gws auth login in its own process group and kills the whole group if
+# this helper dies first, even by SIGKILL. gws can be an npm launcher that
+# starts the real binary as its child, so a death signal on gws alone would
+# leave that child and its loopback listener running.
+SUPERVISOR = """
+import ctypes, os, signal, subprocess, sys
 
+def stop(*_):
+    os.killpg(0, signal.SIGKILL)
 
-def start_sign_in_helper():
-    """preexec_fn for gws auth login. gws gets its own memory limits, and
-    the kernel kills it if this process dies first, even by SIGKILL, so its
-    loopback listener never outlives the sign-in."""
-    budget.uncap_memory()
-    ctypes.CDLL(None, use_errno=True).prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
+signal.signal(signal.SIGTERM, stop)
+ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
+if os.getppid() != int(sys.argv[1]):
+    stop()
+sys.exit(subprocess.call(sys.argv[2:]))
+"""
 
 
 def login(client, scopes, on_url, on_output=None):
     """Relay the sign-in URL as soon as gws starts its loopback listener."""
+    command = [client.binary, "auth", "login", "--scopes", ",".join(scopes)]
     with budget.deadline(SIGN_IN_SECONDS), subprocess.Popen(
-        [client.binary, "auth", "login", "--scopes", ",".join(scopes)],
+        [sys.executable, "-I", "-c", SUPERVISOR, str(os.getpid()), *command],
         env=client.environment(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True,
-        preexec_fn=start_sign_in_helper,
+        preexec_fn=budget.uncap_memory,
     ) as process:
         try:
             for line in process.stdout:
@@ -94,9 +103,10 @@ def login(client, scopes, on_url, on_output=None):
 def open_browser(url):
     if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"):
         with contextlib.suppress(OSError):
+            # The browser may start from here: it gets its own memory limits.
             subprocess.Popen(
                 ["xdg-open", url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, start_new_session=True,
+                stderr=subprocess.DEVNULL, start_new_session=True, preexec_fn=budget.uncap_memory,
             )
 
 
@@ -131,6 +141,10 @@ def account_email(auth):
 def verified_primary_email(cfg, profile):
     try:
         return account_email(Gws(profile, binary=cfg["gwsPath"]).auth_status())
+    except budget.TookTooLong:
+        # A deadline is a SyncError too. It must end the run, not read as an
+        # account that could not be verified.
+        raise
     except (SyncError, OSError):
         return ""
 
@@ -247,20 +261,30 @@ def remove_account(email):
         raise SignInError("Run Google Calendar setup first.")
     key = email.casefold()
     with sign_in_lock(base_profile):
-        # Once the configuration drops the account, its profile must go too.
+        remove_entry(email, key, base_profile)
+        sweep_profiles(base_profile)
+    emit(result="removed", email=email, syncing=request_sync())
+
+
+def remove_entry(email, key, base_profile):
+    with config.locked_path(timeout=LOCK_SECONDS) as path:
+        # Signals are ignored only once the lock is held: the wait for it can
+        # be cancelled, but the configuration and the profile change together.
         with on_cancel(signal.SIG_IGN):
-            with config.locked_path() as path:
-                raw = config.read(path)
-                previous = config.with_defaults(raw)["googleAccounts"]
-                kept = [account for account in previous
-                        if not isinstance(account, dict) or str(account.get("email", "")).casefold() != key]
-                if len(kept) == len(previous):
-                    raise SignInError("%s is not an added Google account." % email)
-                raw["googleAccounts"] = kept
-                cli.write_atomic(path, raw)
-                retire_profiles(previous, kept, base_profile)
-            sweep_profiles(base_profile)
-            emit(result="removed", email=email, syncing=request_sync())
+            raw = config.read(path)
+            previous = config.with_defaults(raw)["googleAccounts"]
+            removed = [account for account in previous
+                       if isinstance(account, dict) and str(account.get("email", "")).casefold() == key]
+            if not removed:
+                raise SignInError("%s is not an added Google account." % email)
+            kept = [account for account in previous if not any(account is gone for gone in removed)]
+            raw["googleAccounts"] = kept
+            cli.write_atomic(path, raw)
+            retire_profiles(previous, kept, base_profile)
+            left = [account["profile"] for account in removed
+                    if isinstance(account.get("profile"), str) and Path(account["profile"]).expanduser().exists()]
+            if left:
+                raise SignInError("Removed %s, but could not delete its sign-in in %s." % (email, left[0]))
 
 
 def read_email():
@@ -297,9 +321,10 @@ def connect(cfg, base_profile, profiles):
 
             revision = profile_revision(base_profile)
             primary = verified_primary_email(cfg, base_profile)
-        # Keep cancellation from deleting a profile after the config points to it.
-        with on_cancel(signal.SIG_IGN):
-            result, changed = record_account(cfg, base_profile, revision, primary, email, profile)
+        # The wait for the configuration can be cancelled. Once it is held,
+        # keep cancellation from deleting a profile the config points to.
+        with config.locked_path(timeout=LOCK_SECONDS) as path, on_cancel(signal.SIG_IGN):
+            result, changed = record_account(path, cfg, base_profile, revision, primary, email, profile)
             saved = result != "existing"
             reply = {"result": result, "email": email}
             if changed:
@@ -310,37 +335,37 @@ def connect(cfg, base_profile, profiles):
             shutil.rmtree(profile, ignore_errors=True)
 
 
-def record_account(cfg, base_profile, revision, primary, email, profile):
-    with config.locked_path() as path:
-        raw = config.read(path)
-        current = config.with_defaults(raw)
-        if (setup_profile(current) != base_profile or profile_revision(base_profile) != revision
-                or any(current[key] != cfg[key] for key in ("write", "gwsPath", "googlePrimaryEmail"))):
-            raise SignInError("Calendar setup changed during sign-in. Try adding the account again.")
+def record_account(path, cfg, base_profile, revision, primary, email, profile):
+    """Call it with the configuration lock held, as path."""
+    raw = config.read(path)
+    current = config.with_defaults(raw)
+    if (setup_profile(current) != base_profile or profile_revision(base_profile) != revision
+            or any(current[key] != cfg[key] for key in ("write", "gwsPath", "googlePrimaryEmail"))):
+        raise SignInError("Calendar setup changed during sign-in. Try adding the account again.")
 
-        known_primary = current["googlePrimaryEmail"]
-        if not primary and known_primary.casefold() == email.casefold():
-            raise SignInError("Could not verify the original Google account. Try again or reconnect it with sync/setup.")
-        previous_accounts = current["googleAccounts"]
-        accounts = without_primary(previous_accounts, primary)
-        if primary.casefold() == email.casefold():
-            changed = accounts != previous_accounts
-            if changed or primary != known_primary:
-                raw.update(googleAccounts=accounts, googlePrimaryEmail=primary)
-                cli.write_atomic(path, raw)
-                retire_profiles(previous_accounts, accounts, base_profile)
-            return "existing", changed
+    known_primary = current["googlePrimaryEmail"]
+    if not primary and known_primary.casefold() == email.casefold():
+        raise SignInError("Could not verify the original Google account. Try again or reconnect it with sync/setup.")
+    previous_accounts = current["googleAccounts"]
+    accounts = without_primary(previous_accounts, primary)
+    if primary.casefold() == email.casefold():
+        changed = accounts != previous_accounts
+        if changed or primary != known_primary:
+            raw.update(googleAccounts=accounts, googlePrimaryEmail=primary)
+            cli.write_atomic(path, raw)
+            retire_profiles(previous_accounts, accounts, base_profile)
+        return "existing", changed
 
-        previous = next((a for a in accounts if a["email"].casefold() == email.casefold()), None)
-        entry = {"email": email, "profile": str(profile), "write": bool(cfg["write"])}
-        if previous:
-            accounts[accounts.index(previous)] = entry
-        else:
-            accounts.append(entry)
-        raw.update(googleAccounts=accounts, googlePrimaryEmail=primary or known_primary)
-        cli.write_atomic(path, raw)
-        retire_profiles(previous_accounts, accounts, base_profile)
-        return ("reconnected" if previous else "added"), True
+    previous = next((a for a in accounts if a["email"].casefold() == email.casefold()), None)
+    entry = {"email": email, "profile": str(profile), "write": bool(cfg["write"])}
+    if previous:
+        accounts[accounts.index(previous)] = entry
+    else:
+        accounts.append(entry)
+    raw.update(googleAccounts=accounts, googlePrimaryEmail=primary or known_primary)
+    cli.write_atomic(path, raw)
+    retire_profiles(previous_accounts, accounts, base_profile)
+    return ("reconnected" if previous else "added"), True
 
 
 def main(argv=None):

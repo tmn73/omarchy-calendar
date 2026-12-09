@@ -196,7 +196,9 @@ To remove an added account, choose **Remove** beside it, then confirm. The
 plugin takes it out of the configuration and deletes its sign-in from
 `~/.config/gws-omarchy-calendar/accounts/`. To revoke its access at Google too,
 remove the app at [myaccount.google.com/connections](https://myaccount.google.com/connections).
-The original account comes from `sync/setup` and has no Remove.
+The original account comes from `sync/setup` and has no Remove. Add and
+Remove also delete any sign-in under `accounts/` that the configuration no
+longer names, such as an entry you took out of `googleAccounts` by hand.
 
 ## Create and edit events
 
@@ -642,7 +644,8 @@ whatever it sends:
   panel or a terminal. Helpers such as `gws` keep their own limits.
 - **120 s** per sync, 55 s per change from the panel, and 60 s for a helper
   such as `gws`, `caldir` or a `passwordCommand`. A Google sign-in gets
-  300 s in the browser, then 120 s to check the account. The systemd unit adds
+  300 s in the browser, then 120 s to check the account. Adding or removing
+  an account waits at most 10 s for the configuration file. The systemd unit adds
   `TimeoutStartSec=180` and `MemoryMax=512M` in case the sync cannot stop
   itself. The setup copies the unit, so an install from before 0.9.5 gets
   those two by running the setup again; the limits above apply either way.
