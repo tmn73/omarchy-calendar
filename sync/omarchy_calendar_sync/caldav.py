@@ -40,7 +40,7 @@ from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import budget
-from .bounded import MAX_ERROR_BYTES, ResponseTooLarge, read_at_most, read_body
+from .bounded import MAX_ERROR_BYTES, NO_REDIRECT_OPENER, ResponseTooLarge, read_at_most, read_body
 from .errors import EventNotFound, SyncError
 from .ics import FEED_COLORS, _load_libs, _popup_reminders, occurrence_to_event
 from .localzone import resolve_local_timezone
@@ -160,15 +160,10 @@ def _run_password_command(argv):
 # ---- HTTP ----------------------------------------------------------------
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    # urllib follows a redirect only for GET and HEAD, and drops the body.
-    # WebDAV redirects PROPFIND too (/.well-known/caldav, for one), so
-    # redirects are followed by hand, method and body intact.
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-_OPENER = urllib.request.build_opener(_NoRedirect)
+# urllib follows a redirect only for GET and HEAD, and drops the body.
+# WebDAV redirects PROPFIND too (/.well-known/caldav, for one), so
+# redirects are followed by hand, method and body intact.
+_OPENER = NO_REDIRECT_OPENER
 
 
 def _http(method, url, headers, data):

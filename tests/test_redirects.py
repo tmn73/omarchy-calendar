@@ -3,6 +3,7 @@
 import http.server
 import threading
 import unittest
+from unittest import mock
 
 from omarchy_calendar_sync import gws, ics
 
@@ -25,6 +26,12 @@ class _Redirecting(http.server.BaseHTTPRequestHandler):
             self._redirect("/loop")
         elif self.path == "/to-plain":
             self._redirect("http://calendar.example/feed.ics")
+        elif self.path == "/to-space":
+            self._redirect("/my feed.ics")
+        elif self.path == "/to-accent":
+            self._redirect("/caf\u00e9.ics".encode("utf-8").decode("latin-1"))
+        elif self.path in ("/my%20feed.ics", "/caf%C3%A9.ics"):
+            self._answer(200, b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")
         elif self.path == "/api":
             self._redirect("/elsewhere")
         else:
@@ -87,14 +94,35 @@ class RedirectTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not https"):
             ics._http_get(self.url + "/to-plain")
 
+    def test_a_redirect_to_a_path_with_a_space_or_an_accent_is_followed(self):
+        for path, reached in (("/to-space", "/my%20feed.ics"), ("/to-accent", "/caf%C3%A9.ics")):
+            with self.subTest(path=path):
+                _Redirecting.seen.clear()
+                self.assertTrue(ics._http_get(self.url + path).startswith(b"BEGIN:VCALENDAR"))
+                self.assertEqual(_Redirecting.seen[-1][0], reached)
+
     def test_a_remote_feed_cannot_redirect_to_this_machine_or_a_local_network(self):
         remote = "https://calendar.example/private/feed.ics"
         for location in ("https://127.0.0.1/x", "https://localhost:8080/x", "https://192.168.1.10/x",
-                         "https://[::1]/x", "https://169.254.169.254/x", "http://localhost/x"):
+                         "https://[::1]/x", "https://169.254.169.254/x", "http://localhost/x",
+                         "https://2130706433/x", "https://0x7f.0.0.1/x", "https://127.1/x",
+                         "https://localhost./x", "https://100.64.0.1/x"):
             with self.subTest(location=location), self.assertRaises(ValueError):
                 ics._redirect_target(remote, location)
         self.assertEqual(ics._redirect_target(remote, "/other.ics"), "https://calendar.example/other.ics")
         self.assertEqual(ics._redirect_target(remote, "https://cdn.example/feed.ics"), "https://cdn.example/feed.ics")
+
+    def test_a_name_that_resolves_to_a_local_address_is_refused(self):
+        remote = "https://calendar.example/private/feed.ics"
+        with mock.patch.object(ics, "_addresses", lambda host, port: (
+                {"127.0.0.1"} if host == "home.example" else {"93.184.216.34"})):
+            with self.assertRaisesRegex(ValueError, "local address"):
+                ics._redirect_target(remote, "https://home.example/x")
+            self.assertEqual(ics._redirect_target(remote, "https://cdn.example/x"), "https://cdn.example/x")
+
+    def test_a_feed_on_a_local_network_may_redirect_on_it(self):
+        self.assertEqual(ics._redirect_target("https://192.168.1.5/feed.ics", "https://192.168.1.6/feed.ics"),
+                         "https://192.168.1.6/feed.ics")
 
     def test_the_google_api_client_does_not_follow_a_redirect_with_its_token(self):
         status, _body = gws._https("GET", self.url + "/api", {"Authorization": "Bearer secret"}, None)

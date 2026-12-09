@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from omarchy_calendar_sync import contract
@@ -146,13 +147,8 @@ class TestHttpsUrl(unittest.TestCase):
             self.assertFalse(contract.is_https_url(bad), bad)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestDocumentSize(unittest.TestCase):
     def test_a_document_past_the_size_cap_is_refused(self):
-        from unittest import mock
         row = {
             "id": "e1", "calendarId": "c", "calendarName": "C", "color": "#123456",
             "dateKey": "2026-08-10", "start": "2026-08-10T09:00:00-05:00",
@@ -164,3 +160,7 @@ class TestDocumentSize(unittest.TestCase):
         with mock.patch.object(contract, "MAX_DOCUMENT_BYTES", 10_000):
             self.assertEqual(len(contract.validate(doc)), 1)
             self.assertIn("more than", contract.validate(doc)[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

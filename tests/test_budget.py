@@ -104,6 +104,29 @@ class SyncBudgetTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([row["title"] for row in doc["events"]], ["Event 0"])
 
+    def test_a_calendar_past_the_byte_budget_is_skipped_and_the_rest_kept(self):
+        calendars = [
+            {"id": "mine", "name": "Mine", "color": "#f83a22", "primary": True},
+            {"id": "flood", "name": "Flood", "color": "#16a765"},
+        ]
+        heavy = [dict(_event(n), summary="\U0001f600" * 400, description="\U0001f600" * 1500)
+                 for n in range(1, 30)]
+        events = {"mine": [_event(0)], "flood": heavy}
+        with mock.patch.object(budget, "MAX_ROW_BYTES", 20_000):
+            code, doc = self.sync(FakeGws(calendars=calendars, events=events))
+        self.assertEqual(code, 0)
+        self.assertEqual([row["title"] for row in doc["events"]], ["Event 0"])
+
+    def test_a_calendar_whose_id_is_too_long_is_skipped_and_the_rest_kept(self):
+        calendars = [
+            {"id": "mine", "name": "Mine", "color": "#f83a22", "primary": True},
+            {"id": "x" * 2000, "name": "Long", "color": "#16a765"},
+        ]
+        events = {"mine": [_event(0)], "x" * 2000: [_event(1)]}
+        code, doc = self.sync(FakeGws(calendars=calendars, events=events))
+        self.assertEqual(code, 0)
+        self.assertEqual([row["title"] for row in doc["events"]], ["Event 0"])
+
     def test_a_calendar_past_the_row_budget_is_skipped_and_the_rest_kept(self):
         calendars = [
             {"id": "mine", "name": "Mine", "color": "#f83a22", "primary": True},

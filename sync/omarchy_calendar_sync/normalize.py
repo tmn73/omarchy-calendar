@@ -25,9 +25,11 @@ URL_LIMIT = 2048
 # would edit the wrong event or none.
 ID_LIMIT = 1024
 REMINDER_LIMIT = 10
+# Google's four answers to an invitation. Anything else is left blank.
+RESPONSE_STATUSES = ("needsAction", "declined", "tentative", "accepted")
 
 
-def _clip(value, limit):
+def clip(value, limit):
     text = str(value or "")
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
@@ -115,7 +117,8 @@ def _response_status(gevent):
     """
     for attendee in gevent.get("attendees") or []:
         if attendee.get("self"):
-            return str(attendee.get("responseStatus") or "")
+            status = str(attendee.get("responseStatus") or "")
+            return status if status in RESPONSE_STATUSES else ""
     return ""
 
 
@@ -194,10 +197,10 @@ def normalize_event(gevent, calendar, tz, window=None):
         return []
 
     event_id = str(gevent.get("id", ""))
-    if len(event_id) > ID_LIMIT:
+    if len(event_id) > ID_LIMIT or len(str(calendar["id"])) > ID_LIMIT:
         return []
-    title = _clip((gevent.get("summary") or "").strip(), TITLE_LIMIT) or NO_TITLE
-    location = _clip(gevent.get("location"), LOCATION_LIMIT)
+    title = clip((gevent.get("summary") or "").strip(), TITLE_LIMIT) or NO_TITLE
+    location = clip(gevent.get("location"), LOCATION_LIMIT)
     start_iso = start_dt.isoformat()
     end_iso = end_dt.isoformat()
 
@@ -205,7 +208,7 @@ def normalize_event(gevent, calendar, tz, window=None):
     event_url = _https_only(gevent.get("htmlLink"))
     account = calendar.get("googleAccount")
     account_hint = {"googleAccount": account} if (meeting_url or event_url) and account else {}
-    event_type = _clip(gevent.get("eventType"), NAME_LIMIT)
+    event_type = clip(gevent.get("eventType"), NAME_LIMIT)
     response_status = _response_status(gevent)
     description = description_text(gevent.get("description"))
     reminders = _reminders(gevent, calendar)
@@ -214,7 +217,7 @@ def normalize_event(gevent, calendar, tz, window=None):
         {
             "id": event_id,
             "calendarId": calendar["id"],
-            "calendarName": _clip(calendar["name"], NAME_LIMIT),
+            "calendarName": clip(calendar["name"], NAME_LIMIT),
             "color": calendar["color"],
             "dateKey": day.isoformat(),
             "start": start_iso,

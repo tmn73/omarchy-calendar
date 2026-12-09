@@ -19,15 +19,18 @@ on a machine without python-icalendar and python-recurring-ical-events.
 
 import base64
 import hashlib
+import http.client
 import ipaddress
 import re
+import socket
+import string
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta
 
 from . import budget
-from .bounded import read_body
+from .bounded import NO_REDIRECT_OPENER, read_body
 from .errors import SyncError
 from .localzone import resolve_local_timezone
 from .resources import build_event
@@ -172,41 +175,54 @@ def parse_feeds(raw):
     return feeds
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    # urllib would follow a redirect to any address, and read the whole body
-    # of each redirect answer first. _http_get follows them itself, one
-    # checked hop at a time, and never reads a redirect body.
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-_OPENER = urllib.request.build_opener(_NoRedirect)
+# _http_get follows redirects itself, one checked hop at a time, and never
+# reads the body of a redirect answer.
+_OPENER = NO_REDIRECT_OPENER
 MAX_REDIRECTS = 5
 _REDIRECT_CODES = (301, 302, 303, 307, 308)
 
 
-def _private_host(url):
-    """This machine or a local network, named or by address."""
-    host = urllib.parse.urlsplit(url).hostname or ""
+def _addresses(host, port):
+    return {info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)}
+
+
+def _local_destination(url):
+    """True when the host of url resolves to any address that is not on the
+    internet: this machine, a local network, a carrier or VPN range. Read
+    from the resolved addresses, so 127.1, 2130706433 or a name that points
+    home are caught too. A host that does not resolve counts as remote."""
+    parts = urllib.parse.urlsplit(url)
+    host = (parts.hostname or "").rstrip(".")
     if host == "localhost" or host.endswith(".localhost"):
         return True
     try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
+        found = _addresses(host, parts.port or 443)
+    except (OSError, UnicodeError, ValueError):
         return False
-    return address.is_private or address.is_loopback or address.is_link_local or address.is_unspecified
+    return any(not ipaddress.ip_address(address.split("%", 1)[0]).is_global for address in found)
+
+
+def _quoted(location):
+    """The Location header as urllib sent it on: a space or a byte outside
+    ASCII becomes %XX, so a feed with one in its path still works."""
+    parts = urllib.parse.urlparse(location)
+    if not parts.path and parts.netloc:
+        parts = parts._replace(path="/")
+    return urllib.parse.quote(urllib.parse.urlunparse(parts), encoding="iso-8859-1",
+                              safe=string.punctuation)
 
 
 def _redirect_target(current, location):
     """Where a redirect may lead: https, and to this machine or a local
     network only from there. A ValueError, so calendars() skips only this
-    feed."""
-    target = urllib.parse.urljoin(current, location)
+    feed. The check reads DNS once; a name that changes its answer between
+    this check and the request (DNS rebinding) is not caught."""
+    target = urllib.parse.urljoin(current, _quoted(location))
     if _local_http(current) and _local_http(target):
         return target
     if not target.startswith("https://"):
         raise ValueError("the feed redirected to %s, which is not https" % redact(target))
-    if _private_host(target) and not _private_host(current):
+    if _local_destination(target) and not _local_destination(current):
         raise ValueError("the feed redirected to %s, a local address" % redact(target))
     return target
 
@@ -221,6 +237,8 @@ def _http_get(url):
             with _OPENER.open(request, timeout=FETCH_TIMEOUT) as response:
                 # ResponseTooLarge is a ValueError, so calendars() skips only this feed.
                 return read_body(response)
+        except (http.client.InvalidURL, UnicodeError) as error:
+            raise ValueError("cannot request %s: %s" % (redact(url), error)) from None
         except urllib.error.HTTPError as error:
             location = error.headers.get("Location") if error.code in _REDIRECT_CODES else None
             error.close()
@@ -376,7 +394,7 @@ class Ics:
             try:
                 body = self._fetch(url)
                 calendar = icalendar.Calendar.from_ical(body)
-            except (urllib.error.URLError, OSError, ValueError) as error:
+            except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as error:
                 # One broken feed must not sink the others.
                 problem = url_problem(url)
                 reason = "%s (%s)" % (error, problem) if problem else str(error)

@@ -10,8 +10,8 @@ import re
 from pathlib import Path
 
 CONTRACT_VERSION = 1
-# The bar loads the whole file on every change. The sync's row cap and the
-# per-field caps in normalize keep a real calendar far below this.
+# The bar loads the whole file on every change. The sync skips a calendar
+# that would pass budget.MAX_ROW_BYTES, so this is the last guard.
 MAX_DOCUMENT_BYTES = 32 * 1024 * 1024
 CONTRACT_PATH = Path.home() / ".local" / "state" / "omarchy" / "calendar-events.json"
 
@@ -117,8 +117,8 @@ def validate(doc):
         # Measured as write_atomic writes it.
         size = len(json.dumps(doc, ensure_ascii=False, indent=2).encode("utf-8"))
         if size > MAX_DOCUMENT_BYTES:
-            problems.append("document is %d MB, more than %d MB"
-                            % (size // (1024 * 1024), MAX_DOCUMENT_BYTES // (1024 * 1024)))
+            problems.append("document is %.1f MB, more than %d MB"
+                            % (size / (1024 * 1024), MAX_DOCUMENT_BYTES // (1024 * 1024)))
 
     return problems
 

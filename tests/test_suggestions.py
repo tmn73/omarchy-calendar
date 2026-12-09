@@ -45,5 +45,16 @@ class TestGuestSuggestions(unittest.TestCase):
         self.assertEqual(suggestions.guest_suggestions([{"id": "e"}], exclude=[]), [])
 
 
+class TestSuggestionCaps(unittest.TestCase):
+    def test_long_addresses_are_left_out_and_long_names_cut(self):
+        events = [{"attendees": [
+            {"email": "a" * 300 + "@example.com"},
+            {"email": "ok@example.com", "displayName": "n" * 100_000},
+        ]}]
+        found = suggestions.guest_suggestions(events, [])
+        self.assertEqual([guest["email"] for guest in found], ["ok@example.com"])
+        self.assertEqual(len(found[0]["name"]), suggestions.NAME_LIMIT)
+
+
 if __name__ == "__main__":
     unittest.main()

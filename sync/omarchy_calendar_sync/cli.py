@@ -93,15 +93,19 @@ def _drop_duplicates(gevents, seen):
     return fresh
 
 
-def _rows_within_budget(gevents, calendar, tz, window, rows_so_far):
-    """The rows of one calendar, or None as soon as the sync would pass
-    budget.MAX_ROWS. Stops early, so the rows past the budget never exist."""
+def _rows_within_budget(gevents, calendar, tz, window, rows_so_far, bytes_so_far=0):
+    """The rows of one calendar and their size, or None as soon as the sync
+    would pass budget.MAX_ROWS or budget.MAX_ROW_BYTES. Stops early, so the
+    rows past the budget never exist."""
     rows = []
+    size = 0
     for gevent in gevents:
-        rows.extend(normalize.normalize_event(gevent, calendar, tz, window))
-        if rows_so_far + len(rows) > budget.MAX_ROWS:
+        new = normalize.normalize_event(gevent, calendar, tz, window)
+        size += sum(len(json.dumps(row, ensure_ascii=False).encode("utf-8")) for row in new)
+        rows.extend(new)
+        if rows_so_far + len(rows) > budget.MAX_ROWS or bytes_so_far + size > budget.MAX_ROW_BYTES:
             return None
-    return rows
+    return rows, size
 
 
 def _prefer_calendar_routes(calendars, write):
@@ -141,6 +145,7 @@ def run(client, cfg, now, out_path, local_tz):
         window = config_module.window_dates(cfg, now, local_tz)
 
         rows = []
+        row_bytes = 0
         seen = set()
         fetched = []
         unavailable = {}
@@ -148,6 +153,10 @@ def run(client, cfg, now, out_path, local_tz):
         for calendar in calendars:
             original_id = calendar.get("originalId", calendar["id"])
             if original_id in synced_routes:
+                continue
+            if len(str(calendar["id"])) > normalize.ID_LIMIT:
+                print(f"skipping {calendar['name'][:normalize.NAME_LIMIT]}: its id is longer than "
+                      f"{normalize.ID_LIMIT} characters")
                 continue
             # A calendar past the budget is skipped, like a broken feed, so
             # one hostile source costs its own events and not the sync.
@@ -162,17 +171,20 @@ def run(client, cfg, now, out_path, local_tz):
                 continue
             calendar_seen = set(seen)
             fresh = _drop_duplicates(raw, calendar_seen)
-            calendar_rows = None
+            within = None
             if len(fetched) + len(fresh) <= budget.MAX_EVENTS:
-                calendar_rows = _rows_within_budget(fresh, calendar, local_tz, window, len(rows))
-            if calendar_rows is None:
+                within = _rows_within_budget(fresh, calendar, local_tz, window, len(rows), row_bytes)
+            if within is None:
                 print(f"skipping {calendar['name']}: the sync would hold more than "
-                      f"{budget.MAX_EVENTS} events or {budget.MAX_ROWS} rows")
+                      f"{budget.MAX_EVENTS} events, {budget.MAX_ROWS} rows or "
+                      f"{budget.MAX_ROW_BYTES // (1024 * 1024)} MB")
                 continue
+            calendar_rows, calendar_bytes = within
             seen = calendar_seen
             synced_routes[original_id] = calendar["id"]
             fetched.extend(fresh)
             rows.extend(calendar_rows)
+            row_bytes += calendar_bytes
 
         if unavailable and len(unavailable) == len(calendars):
             raise next(iter(unavailable.values()))
@@ -200,7 +212,7 @@ def run(client, cfg, now, out_path, local_tz):
                     or synced_routes.get(original_id, calendar_id) != calendar_id):
                 continue
             offered.add(original_id)
-            entry = {"id": c["id"], "name": c["name"], "color": c["color"]}
+            entry = {"id": c["id"], "name": normalize.clip(c["name"], normalize.NAME_LIMIT), "color": c["color"]}
             if c.get("googleAccount"):
                 entry["googleAccount"] = c["googleAccount"]
             # What the form offers that this calendar cannot store.

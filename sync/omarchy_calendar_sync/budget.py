@@ -15,6 +15,9 @@ from .errors import SyncError
 # A busy calendar has a few hundred events in the default window.
 MAX_EVENTS = 10000
 MAX_ROWS = 20000
+# The rows as compact JSON. The events file adds indentation and the
+# writable calendars, and contract.MAX_DOCUMENT_BYTES (32 MB) stays above.
+MAX_ROW_BYTES = 24 * 1024 * 1024
 # A sync takes about 10 s. The socket timeout bounds each wait, not the sum,
 # so a server that sends a byte every 29 s would hold it open for good.
 SYNC_SECONDS = 120

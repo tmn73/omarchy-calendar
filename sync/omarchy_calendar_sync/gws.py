@@ -19,7 +19,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import budget
-from .bounded import MAX_ERROR_BYTES, ResponseTooLarge, read_at_most, read_body
+from .bounded import MAX_ERROR_BYTES, NO_REDIRECT_OPENER, ResponseTooLarge, read_at_most, read_body
 from .errors import CalendarUnavailable, EventNotFound, SyncError
 
 MINIMUM_VERSION = (0, 13, 2)
@@ -89,15 +89,10 @@ def _subprocess_runner(argv, env):
     return completed.returncode, completed.stdout, completed.stderr
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    # Google's APIs answer without redirects. urllib would follow one with
-    # the Authorization header, to whatever host it names, so a redirect is
-    # returned as its status instead.
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-_OPENER = urllib.request.build_opener(_NoRedirect)
+# Google's APIs answer without redirects. urllib would follow one with the
+# Authorization header, to whatever host it names, so a redirect comes back
+# as its status instead.
+_OPENER = NO_REDIRECT_OPENER
 
 
 def _https(method, url, headers, data):

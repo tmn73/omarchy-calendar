@@ -5,6 +5,7 @@ that keeps sending would otherwise fill the memory of the sync.
 """
 
 import time
+import urllib.request
 
 # A year of a busy calendar as one iCal feed is a few megabytes.
 MAX_BODY_BYTES = 20 * 1024 * 1024
@@ -15,6 +16,18 @@ MAX_ERROR_BYTES = 64 * 1024
 MAX_BODY_SECONDS = 60
 
 _CHUNK_BYTES = 64 * 1024
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    # urllib would follow a redirect to any host, with every header of the
+    # request, and read the whole body of the redirect answer first.
+    # Returning None gives the answer back as an HTTPError, body unread.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+# For every client: a redirect is followed by hand, checked, or not at all.
+NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 class ResponseTooLarge(ValueError):

@@ -432,10 +432,6 @@ class TestWindow(unittest.TestCase):
         self.assertEqual(len(normalize.normalize_event(event, CAL, BOGOTA)), 365)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestFieldCaps(unittest.TestCase):
     def test_long_fields_from_the_server_are_cut_or_dropped(self):
         huge = "x" * 1_000_000
@@ -455,7 +451,22 @@ class TestFieldCaps(unittest.TestCase):
         self.assertEqual(len(row["reminders"]), normalize.REMINDER_LIMIT)
         self.assertLess(len(str(row)), 10_000)
 
+    def test_only_googles_four_answers_are_kept(self):
+        for status, kept in (("accepted", "accepted"), ("x" * 100_000, ""), ("weird", "")):
+            event = timed("2026-08-10T19:15:00-05:00", "2026-08-10T20:15:00-05:00",
+                          attendees=[{"self": True, "responseStatus": status}])
+            row, = normalize.normalize_event(event, CAL, BOGOTA)
+            self.assertEqual(row["responseStatus"], kept)
+
+    def test_an_event_of_a_calendar_whose_id_is_too_long_is_left_out(self):
+        event = timed("2026-08-10T19:15:00-05:00", "2026-08-10T20:15:00-05:00")
+        self.assertEqual(normalize.normalize_event(event, {**CAL, "id": "x" * 2000}, BOGOTA), [])
+
     def test_an_event_with_an_id_too_long_to_keep_is_left_out(self):
         event = timed("2026-08-10T19:15:00-05:00", "2026-08-10T20:15:00-05:00",
                       id="x" * (normalize.ID_LIMIT + 1))
         self.assertEqual(normalize.normalize_event(event, CAL, BOGOTA), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

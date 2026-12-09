@@ -652,12 +652,19 @@ whatever it sends:
   those two by running the setup again; the limits above apply either way.
 - The secret iCal address goes over https only, or plain http to this
   machine, because the address is the password. A feed may redirect 5
-  times at most, each time to https, and never from the internet to this
-  machine or a local network. The body of a redirect is not read. The
-  Google API client follows no redirect, so its token goes to Google only.
+  times at most, each time to https (or plain http between addresses on
+  this machine). A feed on the internet may not redirect to a name or an
+  address that resolves to this machine, a local network or a VPN range.
+  DNS is read once for that check, so a name that changes its answer right
+  after it is not caught. The body of a redirect is not read. The Google
+  API client follows no redirect, so its token goes to Google only.
 - **500 characters** for a title or a place, 1,500 for a description,
   200 for a calendar name and 2,048 for a link; a longer link is dropped.
-  The events file is refused past **32 MB**, and the last good one stays.
+  An event or a calendar whose id is over 1,024 characters is left out,
+  and an event keeps 10 reminders at most.
+- **24 MB** of events per sync. A calendar that would pass it is skipped
+  with a line in the journal, and the others still sync. The events file
+  itself is refused past **32 MB**, and the last good one stays.
 
 ## Troubleshooting
 
