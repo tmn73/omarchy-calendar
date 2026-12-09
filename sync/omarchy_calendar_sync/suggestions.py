@@ -6,10 +6,11 @@ and no extra call. The most frequent guests come first.
 
 from collections import Counter
 
+from .normalize import NAME_LIMIT, clip
+
 LIMIT = 200
 # An address can be 254 characters (RFC 5321). Longer is not an address.
 EMAIL_LIMIT = 254
-NAME_LIMIT = 200
 
 
 def guest_suggestions(gevents, exclude, limit=LIMIT):
@@ -30,7 +31,7 @@ def guest_suggestions(gevents, exclude, limit=LIMIT):
                 continue
             counts[email] += 1
             if attendee.get("displayName") and email not in names:
-                names[email] = str(attendee["displayName"])[:NAME_LIMIT]
+                names[email] = clip(attendee["displayName"], NAME_LIMIT)
     # Ties keep a stable order, so the list does not reshuffle every sync.
     ranked = sorted(counts, key=lambda email: (-counts[email], email))
     return [{"email": email, "name": names.get(email, "")} for email in ranked[:limit]]

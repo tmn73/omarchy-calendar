@@ -93,6 +93,10 @@ def _drop_duplicates(gevents, seen):
     return fresh
 
 
+class _EverythingSkipped(SyncError):
+    """Every calendar was left out by a budget or a limit."""
+
+
 def _rows_within_budget(gevents, calendar, tz, window, rows_so_far, bytes_so_far=0):
     """The rows of one calendar and their size, or None as soon as the sync
     would pass budget.MAX_ROWS or budget.MAX_ROW_BYTES. Stops early, so the
@@ -150,23 +154,29 @@ def run(client, cfg, now, out_path, local_tz):
         fetched = []
         unavailable = {}
         synced_routes = {}
+        # Calendars left out on purpose: never offered for writing either.
+        skipped = set()
         for calendar in calendars:
             original_id = calendar.get("originalId", calendar["id"])
             if original_id in synced_routes:
                 continue
+            name = normalize.clip(calendar["name"], normalize.NAME_LIMIT)
             if len(str(calendar["id"])) > normalize.ID_LIMIT:
-                print(f"skipping {calendar['name'][:normalize.NAME_LIMIT]}: its id is longer than "
-                      f"{normalize.ID_LIMIT} characters")
+                print(f"skipping {name}: its id is longer than {normalize.ID_LIMIT} characters",
+                      file=sys.stderr)
+                skipped.add(calendar["id"])
                 continue
             # A calendar past the budget is skipped, like a broken feed, so
-            # one hostile source costs its own events and not the sync.
+            # one hostile source costs its own events and not the sync. The
+            # primary calendar comes first, so it is counted first.
             try:
                 raw = client.events(calendar["id"], time_min, time_max)
             except budget.TooManyEvents as error:
-                print(f"skipping {calendar['name']}: {error}")
+                print(f"skipping {name}: {error}", file=sys.stderr)
+                skipped.add(calendar["id"])
                 continue
             except CalendarUnavailable as error:
-                print(f"skipping {calendar['name']}: {error}", file=sys.stderr)
+                print(f"skipping {name}: {error}", file=sys.stderr)
                 unavailable[calendar["id"]] = error
                 continue
             calendar_seen = set(seen)
@@ -175,9 +185,10 @@ def run(client, cfg, now, out_path, local_tz):
             if len(fetched) + len(fresh) <= budget.MAX_EVENTS:
                 within = _rows_within_budget(fresh, calendar, local_tz, window, len(rows), row_bytes)
             if within is None:
-                print(f"skipping {calendar['name']}: the sync would hold more than "
+                print(f"skipping {name}: the sync would hold more than "
                       f"{budget.MAX_EVENTS} events, {budget.MAX_ROWS} rows or "
-                      f"{budget.MAX_ROW_BYTES // (1024 * 1024)} MB")
+                      f"{budget.MAX_ROW_BYTES // (1024 * 1024)} MB", file=sys.stderr)
+                skipped.add(calendar["id"])
                 continue
             calendar_rows, calendar_bytes = within
             seen = calendar_seen
@@ -188,12 +199,17 @@ def run(client, cfg, now, out_path, local_tz):
 
         if unavailable and len(unavailable) == len(calendars):
             raise next(iter(unavailable.values()))
+        if calendars and not synced_routes:
+            # Every calendar was left out: an empty file would empty the
+            # panel. Keep the last one and fail the unit instead.
+            raise _EverythingSkipped("every calendar was skipped; the last events file stays")
         source = client.SOURCE_NAME + "/" + ".".join(
             str(part) for part in client.version()
         )
     except SyncError as error:
         print(f"sync failed: {error}", file=sys.stderr)
-        hint = client.auth_hint(cfg)
+        # A sign-in hint does not help when the calendars were left out.
+        hint = None if isinstance(error, _EverythingSkipped) else client.auth_hint(cfg)
         if hint:
             print(hint, file=sys.stderr)
         return EXIT_SYNC_FAILED
@@ -208,7 +224,8 @@ def run(client, cfg, now, out_path, local_tz):
         for c in calendars:
             calendar_id = c["id"]
             original_id = c.get("originalId", calendar_id)
-            if (not c.get("writable") or calendar_id in unavailable or original_id in offered
+            if (not c.get("writable") or calendar_id in unavailable or calendar_id in skipped
+                    or original_id in offered
                     or synced_routes.get(original_id, calendar_id) != calendar_id):
                 continue
             offered.add(original_id)

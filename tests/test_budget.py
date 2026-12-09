@@ -1,5 +1,7 @@
 """Tests for the limits on what one sync may hold and how long it may run."""
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -117,15 +119,35 @@ class SyncBudgetTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([row["title"] for row in doc["events"]], ["Event 0"])
 
-    def test_a_calendar_whose_id_is_too_long_is_skipped_and_the_rest_kept(self):
+    def test_a_calendar_whose_id_is_too_long_is_skipped_and_never_offered(self):
         calendars = [
-            {"id": "mine", "name": "Mine", "color": "#f83a22", "primary": True},
-            {"id": "x" * 2000, "name": "Long", "color": "#16a765"},
+            {"id": "mine", "name": "Mine", "color": "#f83a22", "primary": True, "writable": True},
+            {"id": "x" * 2000, "name": "Long", "color": "#16a765", "writable": True},
         ]
         events = {"mine": [_event(0)], "x" * 2000: [_event(1)]}
-        code, doc = self.sync(FakeGws(calendars=calendars, events=events))
+        client = FakeGws(calendars=calendars, events=events)
+        client.can_write = True
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "calendar-events.json"
+            code = run_quietly(client, {**config.DEFAULTS, "write": True}, NOW, out, BOGOTA)
+            doc = json.loads(out.read_text())
         self.assertEqual(code, 0)
         self.assertEqual([row["title"] for row in doc["events"]], ["Event 0"])
+        self.assertEqual([c["id"] for c in doc["writableCalendars"]], ["mine"])
+
+    def test_when_every_calendar_is_skipped_the_last_file_stays_and_the_sync_fails(self):
+        calendars = [{"id": "flood", "name": "Flood", "color": "#16a765", "primary": True}]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "calendar-events.json"
+            out.write_text("last good file")
+            with mock.patch.object(budget, "MAX_ROWS", 3), \
+                    contextlib.redirect_stderr(io.StringIO()) as stderr:
+                code = run_quietly(FakeGws(calendars=calendars, events=[_event(n) for n in range(10)]),
+                                   config.DEFAULTS, NOW, out, BOGOTA)
+            self.assertEqual(code, cli.EXIT_SYNC_FAILED)
+            self.assertEqual(out.read_text(), "last good file")
+        self.assertIn("every calendar was skipped", stderr.getvalue())
+        self.assertNotIn("auth login", stderr.getvalue())
 
     def test_a_calendar_past_the_row_budget_is_skipped_and_the_rest_kept(self):
         calendars = [

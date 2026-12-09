@@ -18,6 +18,7 @@ on a machine without python-icalendar and python-recurring-ical-events.
 """
 
 import base64
+import functools
 import hashlib
 import http.client
 import ipaddress
@@ -30,7 +31,7 @@ import urllib.request
 from datetime import date, datetime, timedelta
 
 from . import budget
-from .bounded import NO_REDIRECT_OPENER, read_body
+from .bounded import NO_REDIRECT_OPENER, NoRedirect, read_body
 from .errors import SyncError
 from .localzone import resolve_local_timezone
 from .resources import build_event
@@ -177,29 +178,89 @@ def parse_feeds(raw):
 
 # _http_get follows redirects itself, one checked hop at a time, and never
 # reads the body of a redirect answer.
-_OPENER = NO_REDIRECT_OPENER
 MAX_REDIRECTS = 5
 _REDIRECT_CODES = (301, 302, 303, 307, 308)
 
 
+class LocalAddressRefused(ValueError):
+    """A redirect led to an address that is not on the internet. A
+    ValueError, so calendars() skips only this feed."""
+
+
 def _addresses(host, port):
-    return {info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)}
+    """Every address of host, resolved once for one connection."""
+    return socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
 
 
-def _local_destination(url):
-    """True when the host of url resolves to any address that is not on the
-    internet: this machine, a local network, a carrier or VPN range. Read
-    from the resolved addresses, so 127.1, 2130706433 or a name that points
-    home are caught too. A host that does not resolve counts as remote."""
+def _is_global(address):
+    return ipaddress.ip_address(address.split("%", 1)[0]).is_global
+
+
+def _candidates(infos, allow_local):
+    """The addresses a connection may use: the internet ones, and only
+    those, so a name with one internet and one local address never reaches
+    the local one. A host with no internet address at all is used only when
+    a local destination is allowed."""
+    public = [info for info in infos if _is_global(info[4][0])]
+    if public:
+        return public
+    return list(infos) if allow_local else []
+
+
+class _CheckedHTTPSConnection(http.client.HTTPSConnection):
+    """Resolves the host once, checks those addresses, and connects to the
+    address it checked, so DNS cannot answer differently in between. The
+    name still goes to TLS, for SNI and the certificate check."""
+
+    def __init__(self, host, port=None, *, allow_local, outcome, **kwargs):
+        super().__init__(host, port, **kwargs)
+        self._allow_local = allow_local
+        self._outcome = outcome
+
+    def connect(self):
+        candidates = _candidates(_addresses(self.host, self.port), self._allow_local)
+        if not candidates:
+            raise LocalAddressRefused(
+                "%s resolves to a local address, and a feed on the internet may not lead there" % self.host)
+        error = OSError("cannot connect to %s" % self.host)
+        for family, kind, proto, _name, address in candidates:
+            sock = socket.socket(family, kind, proto)
+            try:
+                sock.settimeout(self.timeout)
+                sock.connect(address)
+                self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+            except OSError as caught:
+                sock.close()
+                error = caught
+                continue
+            self._outcome["local"] = not _is_global(address[0])
+            return
+        raise error
+
+
+class _CheckedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, allow_local, outcome):
+        super().__init__()
+        self._connection = functools.partial(
+            _CheckedHTTPSConnection, allow_local=allow_local, outcome=outcome)
+
+    def https_open(self, req):
+        return self.do_open(self._connection, req, context=self._context)
+
+
+def _checked_opener(allow_local, outcome):
+    """No proxy, no automatic redirect, and https through the checked
+    connection. Plain http is only ever to this machine."""
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), NoRedirect, _CheckedHTTPSHandler(allow_local, outcome))
+
+
+def _behind_proxy(url):
+    """True when the environment sends this request through a proxy. The
+    proxy resolves the name itself, so no address can be checked."""
     parts = urllib.parse.urlsplit(url)
-    host = (parts.hostname or "").rstrip(".")
-    if host == "localhost" or host.endswith(".localhost"):
-        return True
-    try:
-        found = _addresses(host, parts.port or 443)
-    except (OSError, UnicodeError, ValueError):
-        return False
-    return any(not ipaddress.ip_address(address.split("%", 1)[0]).is_global for address in found)
+    return (parts.scheme in urllib.request.getproxies()
+            and not urllib.request.proxy_bypass(parts.hostname or ""))
 
 
 def _quoted(location):
@@ -213,17 +274,14 @@ def _quoted(location):
 
 
 def _redirect_target(current, location):
-    """Where a redirect may lead: https, and to this machine or a local
-    network only from there. A ValueError, so calendars() skips only this
-    feed. The check reads DNS once; a name that changes its answer between
-    this check and the request (DNS rebinding) is not caught."""
+    """Where a redirect may lead: https, or plain http between addresses
+    on this machine. Which addresses the next hop may reach is checked on
+    its connection. A ValueError, so calendars() skips only this feed."""
     target = urllib.parse.urljoin(current, _quoted(location))
     if _local_http(current) and _local_http(target):
         return target
     if not target.startswith("https://"):
         raise ValueError("the feed redirected to %s, which is not https" % redact(target))
-    if _local_destination(target) and not _local_destination(current):
-        raise ValueError("the feed redirected to %s, a local address" % redact(target))
     return target
 
 
@@ -231,10 +289,17 @@ def _http_get(url):
     if not url.startswith("https://") and not _local_http(url):
         # A ValueError, so calendars() skips only this feed.
         raise ValueError("plain http would send the secret address in clear; use https")
+    # The address in the config is the user's own choice, so it may be on
+    # this machine or a local network. After it, a hop may reach a local
+    # address only when the hop before it connected to one.
+    allow_local = True
     for _hop in range(MAX_REDIRECTS + 1):
+        outcome = {"local": _local_http(url)}
+        proxied = _behind_proxy(url)
+        opener = NO_REDIRECT_OPENER if proxied else _checked_opener(allow_local, outcome)
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
-            with _OPENER.open(request, timeout=FETCH_TIMEOUT) as response:
+            with opener.open(request, timeout=FETCH_TIMEOUT) as response:
                 # ResponseTooLarge is a ValueError, so calendars() skips only this feed.
                 return read_body(response)
         except (http.client.InvalidURL, UnicodeError) as error:
@@ -244,7 +309,11 @@ def _http_get(url):
             error.close()
             if not location:
                 raise
+            if proxied:
+                raise ValueError("%s redirected, and a redirect is not followed through a proxy; "
+                                 "put the address it leads to in the config" % redact(url)) from None
             url = _redirect_target(url, location)
+            allow_local = outcome.get("local", False)
     raise ValueError("the feed redirected more than %d times" % MAX_REDIRECTS)
 
 

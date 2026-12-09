@@ -1,6 +1,7 @@
 """Redirects from a calendar server, against a real local server."""
 
 import http.server
+import socket
 import threading
 import unittest
 from unittest import mock
@@ -101,28 +102,64 @@ class RedirectTest(unittest.TestCase):
                 self.assertTrue(ics._http_get(self.url + path).startswith(b"BEGIN:VCALENDAR"))
                 self.assertEqual(_Redirecting.seen[-1][0], reached)
 
-    def test_a_remote_feed_cannot_redirect_to_this_machine_or_a_local_network(self):
+    def test_a_redirect_must_stay_on_https(self):
         remote = "https://calendar.example/private/feed.ics"
-        for location in ("https://127.0.0.1/x", "https://localhost:8080/x", "https://192.168.1.10/x",
-                         "https://[::1]/x", "https://169.254.169.254/x", "http://localhost/x",
-                         "https://2130706433/x", "https://0x7f.0.0.1/x", "https://127.1/x",
-                         "https://localhost./x", "https://100.64.0.1/x"):
-            with self.subTest(location=location), self.assertRaises(ValueError):
+        for location in ("http://localhost/x", "http://calendar.example/x", "ftp://calendar.example/x"):
+            with self.subTest(location=location), self.assertRaisesRegex(ValueError, "not https"):
                 ics._redirect_target(remote, location)
         self.assertEqual(ics._redirect_target(remote, "/other.ics"), "https://calendar.example/other.ics")
-        self.assertEqual(ics._redirect_target(remote, "https://cdn.example/feed.ics"), "https://cdn.example/feed.ics")
 
-    def test_a_name_that_resolves_to_a_local_address_is_refused(self):
-        remote = "https://calendar.example/private/feed.ics"
-        with mock.patch.object(ics, "_addresses", lambda host, port: (
-                {"127.0.0.1"} if host == "home.example" else {"93.184.216.34"})):
-            with self.assertRaisesRegex(ValueError, "local address"):
-                ics._redirect_target(remote, "https://home.example/x")
-            self.assertEqual(ics._redirect_target(remote, "https://cdn.example/x"), "https://cdn.example/x")
+    def test_a_hop_that_may_not_go_local_never_connects_to_a_local_address(self):
+        for host in ("127.0.0.1", "localhost", "localhost.", "::1", "192.168.1.10", "169.254.169.254",
+                     "2130706433", "0x7f.0.0.1", "127.1", "100.64.0.1"):
+            with self.subTest(host=host):
+                connection = ics._CheckedHTTPSConnection(host, 443, allow_local=False, outcome={}, timeout=1)
+                with mock.patch.object(ics.socket, "socket") as make_socket, \
+                        self.assertRaises(ics.LocalAddressRefused):
+                    connection.connect()
+                make_socket.assert_not_called()
 
-    def test_a_feed_on_a_local_network_may_redirect_on_it(self):
-        self.assertEqual(ics._redirect_target("https://192.168.1.5/feed.ics", "https://192.168.1.6/feed.ics"),
-                         "https://192.168.1.6/feed.ics")
+    def test_a_name_with_one_internet_and_one_local_address_uses_only_the_internet_one(self):
+        def info(address):
+            return (socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 443))
+        mixed = [info("10.0.0.5"), info("93.184.216.34"), info("127.0.0.1")]
+        for allow_local in (False, True):
+            self.assertEqual([i[4][0] for i in ics._candidates(mixed, allow_local)], ["93.184.216.34"])
+        local = [info("10.0.0.5")]
+        self.assertEqual(ics._candidates(local, False), [])
+        self.assertEqual(ics._candidates(local, True), local)
+
+    def test_the_connection_uses_the_address_it_checked(self):
+        # A resolver that would answer a local address the second time.
+        answers = [[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
+                   [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]]
+        connected = []
+
+        class FakeSocket:
+            def __init__(self, *args):
+                pass
+
+            def settimeout(self, value):
+                pass
+
+            def connect(self, address):
+                connected.append(address)
+                raise OSError("stopped by the test")
+
+            def close(self):
+                pass
+
+        connection = ics._CheckedHTTPSConnection("rebind.example", 443, allow_local=False, outcome={}, timeout=1)
+        with mock.patch.object(ics, "_addresses", side_effect=lambda host, port: answers.pop(0)), \
+                mock.patch.object(ics.socket, "socket", FakeSocket), self.assertRaises(OSError):
+            connection.connect()
+        self.assertEqual(connected, [("93.184.216.34", 443)])
+        self.assertEqual(len(answers), 1)
+
+    def test_a_redirect_is_not_followed_through_a_proxy(self):
+        with mock.patch.object(ics, "_behind_proxy", return_value=True), \
+                self.assertRaisesRegex(ValueError, "proxy"):
+            ics._http_get(self.url + "/hop/1")
 
     def test_the_google_api_client_does_not_follow_a_redirect_with_its_token(self):
         status, _body = gws._https("GET", self.url + "/api", {"Authorization": "Bearer secret"}, None)
