@@ -552,6 +552,9 @@ With the panel open:
 | `w` | Toggle the week start |
 | `Esc` | Back out one step: dialog, form, details, selection, then the panel |
 
+On a layout in another script (Cyrillic, Greek, Hebrew), a key is read by its
+position on a US keyboard, so the shortcuts work without a layout switch.
+
 `omarchy-shell tmn73.calendar join` joins the next meeting from anywhere, for
 a Hyprland binding. Like the middle click, it opens only a known video
 service and shows any other link in the panel.

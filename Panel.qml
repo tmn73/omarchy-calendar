@@ -573,6 +573,28 @@ Panel {
     else root.close()
   }
 
+  function shortcutTextOf(event) {
+    return Model.shortcutText(event.text, event.nativeScanCode, !!(event.modifiers & Qt.ShiftModifier))
+  }
+
+  // The catcher matches the character a key types. A key of a layout in
+  // another script is read by its position and given to the catcher's own
+  // signals, so it does what the Latin character does. True when the key was
+  // taken.
+  function dispatchByPosition(event) {
+    if (keyCatcher.blocked) return false
+    if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false
+    var t = root.shortcutTextOf(event)
+    if (t === event.text) return false
+    if (t === "j" || t === "k") keyCatcher.moveRequested(0, t === "j" ? 1 : -1)
+    else if (t === "h" || t === "l") {
+      // As the catcher does: a mirrored panel swaps the two.
+      keyCatcher.moveRequested((t === "l") !== keyCatcher.LayoutMirroring.enabled ? 1 : -1, 0)
+    }
+    else keyCatcher.textKey(t, event.modifiers)
+    return true
+  }
+
   function handleTextKey(t) {
     if (t === "[") root.weekView ? root.moveSelectedDay(-7) : root.moveMonth(-1)
     else if (t === "]") root.weekView ? root.moveSelectedDay(7) : root.moveMonth(1)
@@ -967,23 +989,16 @@ Panel {
       onTextKey: function(t) { if (!root.formOpen) root.handleTextKey(t) }
 
       // The focus target. It sees keys before the catcher, which reads j and
-      // k as arrows; here they step through the day's items instead. The
-      // catcher matches the character a key types, so a key of a layout in
-      // another script is read here, by its position, and stops here.
+      // k as arrows; here they step through the day's items instead.
       Item {
         id: keyFocus
         focus: true
         Keys.onPressed: function(event) {
           if (keyCatcher.blocked || root.formOpen) return
           if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
-          var t = Model.shortcutText(event.text, event.nativeScanCode, !!(event.modifiers & Qt.ShiftModifier))
+          var t = root.shortcutTextOf(event)
           if (t === "j" || t === "k") root.stepItem(t === "j" ? 1 : -1)
-          else if (t === event.text) return
-          else if (t === "h" || t === "l") {
-            // As the catcher does: a mirrored panel swaps the two.
-            root.moveSelectedDay((t === "l") !== keyCatcher.LayoutMirroring.enabled ? 1 : -1)
-          }
-          else root.handleTextKey(t)
+          else if (!root.dispatchByPosition(event)) return
           event.accepted = true
         }
       }
@@ -1002,6 +1017,11 @@ Panel {
         clip: interactive
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentWidth > width
+        // Keys of whatever holds the focus in the content (a description
+        // clicked to copy from) pass here on their way to the catcher.
+        Keys.onPressed: function(event) {
+          if (root.dispatchByPosition(event)) event.accepted = true
+        }
 
         Row {
           id: columns

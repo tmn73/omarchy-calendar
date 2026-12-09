@@ -31,8 +31,16 @@ test('a Cyrillic layout is read by the position of the key', () => {
   assert.strictEqual(Model.shortcutText('м', KEY.v, false), 'v')
 })
 
-test('Shift on a Cyrillic layout still reaches the same shortcut', () => {
-  assert.strictEqual(Model.shortcutText('Т', KEY.n, true), 'n')
+test('a capital letter gives the capital, as a Latin layout types it', () => {
+  assert.strictEqual(Model.shortcutText('Т', KEY.n, true), 'N')
+  // Caps Lock: a capital with no Shift.
+  assert.strictEqual(Model.shortcutText('О', KEY.j, false), 'J')
+})
+
+test('a symbol typed with AltGr on a Latin layout is not a shortcut', () => {
+  // German types the euro sign on the key a US layout labels "e".
+  assert.strictEqual(Model.shortcutText('€', KEY.e, false), '€')
+  assert.strictEqual(Model.shortcutText('…', KEY.v, false), '…')
 })
 
 test('the bracket keys follow Shift on a layout that types letters there', () => {

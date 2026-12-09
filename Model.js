@@ -1560,16 +1560,21 @@ var US_KEY_ROWS = [
 // Greek, Hebrew) types none of them, so its keys are read by their position,
 // as a US layout types them. A Latin layout keeps the character it types:
 // the "w" of AZERTY is its "w", wherever the key is. Everything up to Latin
-// Extended-B counts as Latin, so "ü" on the bracket key stays "ü".
+// Extended-B counts as Latin, so "ü" on the bracket key stays "ü". So does a
+// symbol (U+2000 to U+2BFF), which a Latin layout types with AltGr: the euro
+// sign on the "e" key is not an "e". A capital gives the capital. The bracket
+// keys have no case, so they follow Shift.
 function shortcutText(text, scanCode, shift) {
   text = String(text || "")
-  if (text.length !== 1 || text.charCodeAt(0) <= 0x24F) return text
+  if (text.length !== 1) return text
+  var code = text.charCodeAt(0)
+  if (code <= 0x24F || (code >= 0x2000 && code <= 0x2BFF)) return text
   for (var i = 0; i < US_KEY_ROWS.length; i++) {
     var key = US_KEY_ROWS[i].keys.charAt(scanCode - US_KEY_ROWS[i].first)
     if (!key) continue
     if (key === "[") return shift ? "{" : "["
     if (key === "]") return shift ? "}" : "]"
-    return key
+    return text !== text.toLowerCase() ? key.toUpperCase() : key
   }
   return text
 }
