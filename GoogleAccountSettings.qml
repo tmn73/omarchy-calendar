@@ -77,6 +77,7 @@ Column {
     }
     root.message = root.tr("settings.googleRemoved", [reply.email])
     if (reply.syncing === false) root.message += "\n" + root.tr("settings.googleRemovedSyncLater")
+    if (reply.warning) root.message += "\n" + reply.warning
     root.readStatus()
   }
 

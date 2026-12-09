@@ -104,7 +104,7 @@ destination, candidate = sys.argv[1:3]
 identity = sys.argv[3] if len(sys.argv) > 3 else ""
 tested = config.read(candidate)
 backend = tested["backend"]
-with config.locked_path(destination) as path:
+with config.locked_path(destination, timeout=60) as path:
     current = config.read(path, recover_invalid_json=True)
     current.update({key: tested[key] for key in ("backend", "write", backend)})
     if backend == "caldav" and not current.get("identity"):
@@ -539,7 +539,10 @@ EOF
 pause
 
 mkdir -p -m 700 "$PROFILE/accounts"
-exec {calendar_sign_in_lock}>"$PROFILE/accounts/.sign-in.lock"
+# Owner only, like the configuration lock: flock needs no write access.
+: >> "$PROFILE/accounts/.sign-in.lock"
+chmod 600 "$PROFILE/accounts/.sign-in.lock"
+exec {calendar_sign_in_lock}>>"$PROFILE/accounts/.sign-in.lock"
 flock -n "$calendar_sign_in_lock" || { echo "A Google sign-in is already in progress."; exit 1; }
 if [ -f "$PROFILE/client_secret.json" ]; then
   step "Client secret is already installed at $PROFILE/client_secret.json, skipping"
@@ -660,7 +663,7 @@ with os.fdopen(3) as stream:
         primary = account_email(json.load(stream))
     except ValueError:
         primary = ""
-with config.locked_path(path) as destination:
+with config.locked_path(path, timeout=60) as destination:
     current = config.read(destination, recover_invalid_json=True)
     former_profile = current.get("profile") or config.DEFAULTS["profile"]
     previous_accounts = current.get("googleAccounts")

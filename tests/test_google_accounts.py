@@ -501,6 +501,64 @@ else:
             google_setup.open_browser("https://accounts.google.com/o/oauth2/auth?x=1")
         self.assertIs(popen.call_args.kwargs["preexec_fn"], budget.uncap_memory)
 
+    def test_remove_still_answers_removed_when_the_folder_stays(self):
+        self.assertEqual(self.command("add")[-1]["result"], "added")
+        profile = Path(json.loads(self.config_path.read_text())["googleAccounts"][0]["profile"])
+        (profile / google_setup.PROFILE_MARKER).unlink()
+        reply = self.remove("work@example.com")
+        self.assertEqual(reply["result"], "removed")
+        self.assertIn("Delete that folder by hand", reply["warning"])
+        self.assertTrue(profile.is_dir())
+        self.assertEqual(json.loads(self.config_path.read_text())["googleAccounts"], [])
+        self.assertEqual(len((self.root / "sync-requests").read_text().splitlines()), 2)
+
+    def test_a_missing_gws_is_named_in_the_error(self):
+        cfg = json.loads(self.config_path.read_text())
+        cfg["gwsPath"] = str(self.root / "no-such-gws")
+        self.config_path.write_text(json.dumps(cfg))
+        self.assertIn("No such file or directory", self.command("add", expected=1)[-1]["error"])
+
+    def test_a_cancelled_sign_in_with_a_dead_supervisor_leaves_no_gws(self):
+        helper = subprocess.Popen(
+            [GOOGLE_COMMAND, "add"], env={**self.env, "TEST_LOGIN_WAITS": "1"},
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        )
+        self.addCleanup(helper.wait)
+        self.addCleanup(helper.kill)
+        self.assertIn("url", json.loads(helper.stdout.readline()))
+        pid_file = self.root / "gws.pid"
+        for _ in range(250):
+            if pid_file.exists() and len(pid_file.read_text().split()) == 2:
+                break
+            time.sleep(0.02)
+        pids = [int(pid) for pid in pid_file.read_text().split()]
+        supervisor = int(Path(f"/proc/{pids[0]}/stat").read_text().rsplit(")", 1)[1].split()[1])
+        os.kill(supervisor, 9)
+        time.sleep(0.2)
+        helper.terminate()
+        self.assertEqual(helper.wait(timeout=5), 1)
+
+        def running(pid):
+            try:
+                state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+            except (FileNotFoundError, ProcessLookupError):
+                return False
+            return state != "Z"
+
+        for _ in range(250):
+            if not any(running(pid) for pid in pids):
+                break
+            time.sleep(0.02)
+        left = [pid for pid in pids if running(pid)]
+        for pid in left:
+            os.kill(pid, 9)
+        self.assertEqual(left, [], "gws or its child outlived a cancelled sign-in")
+
+    def test_the_sign_in_lock_is_owner_only(self):
+        with google_setup.sign_in_lock(self.profile):
+            pass
+        self.assertEqual((self.profile / "accounts/.sign-in.lock").stat().st_mode & 0o777, 0o600)
+
     def test_the_sign_in_command_caps_its_heap(self):
         with unittest.mock.patch.object(google_setup.budget, "cap_memory") as cap, \
                 unittest.mock.patch.object(google_setup, "send_status"):

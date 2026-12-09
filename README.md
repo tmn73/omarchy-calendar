@@ -197,8 +197,9 @@ plugin takes it out of the configuration and deletes its sign-in from
 `~/.config/gws-omarchy-calendar/accounts/`. To revoke its access at Google too,
 remove the app at [myaccount.google.com/connections](https://myaccount.google.com/connections).
 The original account comes from `sync/setup` and has no Remove. Add and
-Remove also delete any sign-in under `accounts/` that the configuration no
-longer names, such as an entry you took out of `googleAccounts` by hand.
+Remove also delete any sign-in the plugin created under `accounts/` that the
+configuration no longer names, such as an entry you took out of
+`googleAccounts` by hand. They leave any other folder there alone.
 
 ## Create and edit events
 

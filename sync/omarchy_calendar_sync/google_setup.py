@@ -2,6 +2,7 @@
 
 import argparse
 import contextlib
+import errno
 import fcntl
 import json
 import os
@@ -73,19 +74,28 @@ signal.signal(signal.SIGTERM, stop)
 ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
 if os.getppid() != int(sys.argv[1]):
     stop()
-sys.exit(subprocess.call(sys.argv[2:]))
+try:
+    sys.exit(subprocess.call(sys.argv[2:]))
+except OSError as error:
+    print(error, flush=True)
+    sys.exit(127)
 """
 
 
 def login(client, scopes, on_url, on_output=None):
     """Relay the sign-in URL as soon as gws starts its loopback listener."""
-    command = [client.binary, "auth", "login", "--scopes", ",".join(scopes)]
+    # The supervisor would hide a missing gws behind an exit code.
+    binary = shutil.which(client.binary)
+    if binary is None:
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), client.binary)
+    command = [binary, "auth", "login", "--scopes", ",".join(scopes)]
     with budget.deadline(SIGN_IN_SECONDS), subprocess.Popen(
         [sys.executable, "-I", "-c", SUPERVISOR, str(os.getpid()), *command],
         env=client.environment(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True,
         preexec_fn=budget.uncap_memory,
     ) as process:
+        finished = False
         try:
             for line in process.stdout:
                 if on_output:
@@ -93,9 +103,13 @@ def login(client, scopes, on_url, on_output=None):
                 url = oauth_url(line)
                 if url:
                     on_url(url)
-            return process.wait()
+            code = process.wait()
+            finished = True
+            return code
         finally:
-            if process.poll() is None:
+            # Even with the supervisor dead, gws can be left in its group.
+            # The leader is not reaped yet here, so the group id is still ours.
+            if not finished:
                 with contextlib.suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGKILL)
 
@@ -210,7 +224,9 @@ def sign_in_lock(base_profile):
     """Setup and Settings take this lock for a sign-in. Never waits."""
     profiles = base_profile / "accounts"
     profiles.mkdir(mode=0o700, exist_ok=True)
-    with (profiles / ".sign-in.lock").open("a") as lock:
+    fd = os.open(profiles / ".sign-in.lock", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a") as lock:
+        os.fchmod(fd, 0o600)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -260,31 +276,34 @@ def remove_account(email):
     if base_profile is None:
         raise SignInError("Run Google Calendar setup first.")
     key = email.casefold()
-    with sign_in_lock(base_profile):
-        remove_entry(email, key, base_profile)
+    # Signals are ignored only once the lock is held: the wait for it can be
+    # cancelled, but once the configuration changes, the reply and the sync
+    # request go out whatever happens.
+    with sign_in_lock(base_profile), config.locked_path(timeout=LOCK_SECONDS) as path, \
+            on_cancel(signal.SIG_IGN):
+        left = remove_entry(path, email, key, base_profile)
         sweep_profiles(base_profile)
-    emit(result="removed", email=email, syncing=request_sync())
+        reply = {"result": "removed", "email": email, "syncing": request_sync()}
+        if left:
+            reply["warning"] = "Could not delete its sign-in in %s. Delete that folder by hand." % left[0]
+        emit(**reply)
 
 
-def remove_entry(email, key, base_profile):
-    with config.locked_path(timeout=LOCK_SECONDS) as path:
-        # Signals are ignored only once the lock is held: the wait for it can
-        # be cancelled, but the configuration and the profile change together.
-        with on_cancel(signal.SIG_IGN):
-            raw = config.read(path)
-            previous = config.with_defaults(raw)["googleAccounts"]
-            removed = [account for account in previous
-                       if isinstance(account, dict) and str(account.get("email", "")).casefold() == key]
-            if not removed:
-                raise SignInError("%s is not an added Google account." % email)
-            kept = [account for account in previous if not any(account is gone for gone in removed)]
-            raw["googleAccounts"] = kept
-            cli.write_atomic(path, raw)
-            retire_profiles(previous, kept, base_profile)
-            left = [account["profile"] for account in removed
-                    if isinstance(account.get("profile"), str) and Path(account["profile"]).expanduser().exists()]
-            if left:
-                raise SignInError("Removed %s, but could not delete its sign-in in %s." % (email, left[0]))
+def remove_entry(path, email, key, base_profile):
+    """Call it with the configuration lock held, as path. Returns the
+    profiles of the removed account that are still on disk."""
+    raw = config.read(path)
+    previous = config.with_defaults(raw)["googleAccounts"]
+    removed = [account for account in previous
+               if isinstance(account, dict) and str(account.get("email", "")).casefold() == key]
+    if not removed:
+        raise SignInError("%s is not an added Google account." % email)
+    kept = [account for account in previous if not any(account is gone for gone in removed)]
+    raw["googleAccounts"] = kept
+    cli.write_atomic(path, raw)
+    retire_profiles(previous, kept, base_profile)
+    return [account["profile"] for account in removed
+            if isinstance(account.get("profile"), str) and Path(account["profile"]).expanduser().exists()]
 
 
 def read_email():
