@@ -657,8 +657,8 @@ whatever it sends:
   addresses: it resolves the name once, checks the addresses, and
   connects to the one it checked. A hop may reach this machine, a local
   network or a VPN range only when the hop before it did, so the address in
-  your config may be local. Behind an https proxy no redirect is followed,
-  since the proxy resolves the name. The body of a redirect is not read. The Google
+  your config may be local. A redirect to an address that would go through a
+  proxy is refused before it is sent, since the proxy resolves the name. The body of a redirect is not read. The Google
   API client follows no redirect, so its token goes to Google only.
 - **500 characters** for a title or a place, 1,500 for a description,
   200 for a calendar name and 2,048 for a link; a longer link is dropped.

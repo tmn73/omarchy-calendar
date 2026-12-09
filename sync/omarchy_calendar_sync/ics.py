@@ -293,9 +293,14 @@ def _http_get(url):
     # this machine or a local network. After it, a hop may reach a local
     # address only when the hop before it connected to one.
     allow_local = True
-    for _hop in range(MAX_REDIRECTS + 1):
+    for hop in range(MAX_REDIRECTS + 1):
         outcome = {"local": _local_http(url)}
         proxied = _behind_proxy(url)
+        if proxied and hop > 0:
+            # Refused before it is sent: the proxy would resolve the name and
+            # reach an address that no check has seen.
+            raise ValueError("the feed redirected to %s, which goes through a proxy; "
+                             "put that address in the config" % redact(url))
         opener = NO_REDIRECT_OPENER if proxied else _checked_opener(allow_local, outcome)
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
@@ -309,9 +314,6 @@ def _http_get(url):
             error.close()
             if not location:
                 raise
-            if proxied:
-                raise ValueError("%s redirected, and a redirect is not followed through a proxy; "
-                                 "put the address it leads to in the config" % redact(url)) from None
             url = _redirect_target(url, location)
             allow_local = outcome.get("local", False)
     raise ValueError("the feed redirected more than %d times" % MAX_REDIRECTS)

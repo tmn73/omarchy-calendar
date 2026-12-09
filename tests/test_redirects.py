@@ -160,6 +160,22 @@ class RedirectTest(unittest.TestCase):
         with mock.patch.object(ics, "_behind_proxy", return_value=True), \
                 self.assertRaisesRegex(ValueError, "proxy"):
             ics._http_get(self.url + "/hop/1")
+        self.assertEqual([path for path, _ in _Redirecting.seen], ["/hop/1"])
+
+    def test_a_direct_feed_that_redirects_to_a_proxied_host_sends_nothing_there(self):
+        proxied = []
+
+        def behind_proxy(url):
+            proxied.append(url)
+            return "/hop/0" in url
+
+        with mock.patch.object(ics, "_behind_proxy", side_effect=behind_proxy), \
+                mock.patch.object(ics, "NO_REDIRECT_OPENER") as through_proxy, \
+                self.assertRaisesRegex(ValueError, "proxy"):
+            through_proxy.open.side_effect = AssertionError("the redirected request went to the proxy")
+            ics._http_get(self.url + "/hop/1")
+        through_proxy.open.assert_not_called()
+        self.assertEqual([path for path, _ in _Redirecting.seen], ["/hop/1"])
 
     def test_the_google_api_client_does_not_follow_a_redirect_with_its_token(self):
         status, _body = gws._https("GET", self.url + "/api", {"Authorization": "Bearer secret"}, None)
