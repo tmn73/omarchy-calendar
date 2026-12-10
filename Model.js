@@ -1548,6 +1548,37 @@ var LAYOUT_PRESETS = {
   }
 }
 
+// The letter rows of a keyboard, by the XKB keycode of the first key of each
+// row, as a US layout types them. Qt gives that keycode as nativeScanCode.
+var US_KEY_ROWS = [
+  { first: 24, keys: "qwertyuiop[]" },
+  { first: 38, keys: "asdfghjkl" },
+  { first: 52, keys: "zxcvbnm" }
+]
+
+// The shortcuts are Latin characters. A layout in another script (Cyrillic,
+// Greek, Hebrew) types none of them, so its keys are read by their position,
+// as a US layout types them. A Latin layout keeps the character it types:
+// the "w" of AZERTY is its "w", wherever the key is. Everything up to Latin
+// Extended-B counts as Latin, so "ü" on the bracket key stays "ü". So does a
+// symbol (U+2000 to U+2BFF), which a Latin layout types with AltGr: the euro
+// sign on the "e" key is not an "e". A capital gives the capital. The bracket
+// keys have no case, so they follow Shift.
+function shortcutText(text, scanCode, shift) {
+  text = String(text || "")
+  if (text.length !== 1) return text
+  var code = text.charCodeAt(0)
+  if (code <= 0x24F || (code >= 0x2000 && code <= 0x2BFF)) return text
+  for (var i = 0; i < US_KEY_ROWS.length; i++) {
+    var key = US_KEY_ROWS[i].keys.charAt(scanCode - US_KEY_ROWS[i].first)
+    if (!key) continue
+    if (key === "[") return shift ? "{" : "["
+    if (key === "]") return shift ? "}" : "]"
+    return text !== text.toLowerCase() ? key.toUpperCase() : key
+  }
+  return text
+}
+
 // The keyboard map as the lines of a tooltip: the title, then one key per
 // line with its label. The keys are padded so the labels line up in a
 // monospace font. `rows` are { keys, label }, the label already translated.
