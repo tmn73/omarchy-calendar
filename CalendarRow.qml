@@ -28,7 +28,10 @@ Item {
   readonly property color faint: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.50)
 
   width: parent ? parent.width : 0
-  height: Math.max(name.implicitHeight, panelSwitch.implicitHeight) + Style.space(6)
+  // Sized on the track, not on the switch: an interactive switch keeps room
+  // around it for its hover ring, and counting that room made each row
+  // taller than the other rows in Settings. The ring draws over the gap.
+  height: Math.max(name.implicitHeight, row.switchHeight) + Style.space(6)
 
   Rectangle {
     id: swatchDot
