@@ -259,12 +259,17 @@ Panel {
   readonly property bool detailsShowing: inspectorOpen && !formOpen
   onDetailsShowingChanged: if (detailsShowing) detailsLoader.active = true
 
-  // Today's first timed event not yet over, shown above today's agenda.
+  // Today's first timed event not yet over, shown above today's agenda. A
+  // calendar with Bar off stays in the agenda but is not counted down here.
   readonly property var nextUp: {
     if (!root.selectedIsToday) return null
     var timed = root.daySections.timed
-    for (var i = 0; i < timed.length; i++)
-      if (timed[i].phase !== "past" && !timed[i].done && !Model.isDeclined(timed[i])) return timed[i]
+    for (var i = 0; i < timed.length; i++) {
+      var event = timed[i]
+      if (event.phase === "past" || event.done || Model.isDeclined(event)) continue
+      if (Model.hasCalendar(root.quietCalendars, event.calendarId)) continue
+      return event
+    }
     return null
   }
 
@@ -364,9 +369,9 @@ Panel {
   // the bar included. The list is only replaced when it differs: a new one
   // rebuilds the index, and with it the month and the agenda.
   function adoptSettings() {
-    var next = Model.hiddenCalendarIds(setting("hiddenCalendars", []))
+    var next = Model.calendarIdList(setting("hiddenCalendars", []))
     if (!Model.sameList(root.hiddenCalendars, next)) root.hiddenCalendars = next
-    var quiet = Model.hiddenCalendarIds(setting("quietCalendars", []))
+    var quiet = Model.calendarIdList(setting("quietCalendars", []))
     if (!Model.sameList(root.quietCalendars, quiet)) root.quietCalendars = quiet
   }
 
@@ -386,12 +391,12 @@ Panel {
   }
 
   function toggleCalendar(calendarId) {
-    root.hiddenCalendars = Model.toggleHiddenCalendar(root.hiddenCalendars, calendarId)
+    root.hiddenCalendars = Model.toggleCalendarIn(root.hiddenCalendars, calendarId)
     persistSettings({ hiddenCalendars: root.hiddenCalendars })
   }
 
   function toggleQuietCalendar(calendarId) {
-    root.quietCalendars = Model.toggleHiddenCalendar(root.quietCalendars, calendarId)
+    root.quietCalendars = Model.toggleCalendarIn(root.quietCalendars, calendarId)
     persistSettings({ quietCalendars: root.quietCalendars })
   }
 

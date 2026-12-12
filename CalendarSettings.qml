@@ -9,7 +9,8 @@ import "Strings.js" as Strings
 // The Calendars section of Settings: one row per calendar, with how many
 // events it holds and two switches, Panel and Bar, then the kinds of events
 // that stay out by default. A calendar off in Panel disappears from the panel
-// and the bar alike. A calendar off in Bar stays in the panel only.
+// and the bar alike. A calendar off in Bar stays in the panel's agenda and
+// the month, but the bar and the Next up card do not announce it.
 Column {
   id: root
 
@@ -33,12 +34,12 @@ Column {
   // Shown in the panel but kept out of the bar. A hidden calendar is out of
   // both, so it does not count here.
   readonly property int quietCount: calendars.filter(function(calendar) {
-    return !Model.isCalendarHidden(hiddenCalendars, calendar.id)
-      && Model.isCalendarHidden(quietCalendars, calendar.id)
+    return !Model.hasCalendar(hiddenCalendars, calendar.id)
+      && Model.hasCalendar(quietCalendars, calendar.id)
   }).length
 
   readonly property int hiddenCount: calendars.filter(function(calendar) {
-    return Model.isCalendarHidden(hiddenCalendars, calendar.id)
+    return Model.hasCalendar(hiddenCalendars, calendar.id)
   }).length
 
   function captionNote() {
@@ -137,8 +138,8 @@ Column {
       label: modelData.name
       swatch: modelData.color
       note: String(root.counts[modelData.id] || 0)
-      shown: !Model.isCalendarHidden(root.hiddenCalendars, modelData.id)
-      announced: !Model.isCalendarHidden(root.quietCalendars, modelData.id)
+      shown: !Model.hasCalendar(root.hiddenCalendars, modelData.id)
+      quiet: Model.hasCalendar(root.quietCalendars, modelData.id)
       onPanelToggled: root.calendarToggled(modelData.id)
       onBarToggled: root.quietToggled(modelData.id)
     }

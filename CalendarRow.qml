@@ -5,10 +5,10 @@ import qs.Ui
 
 // One calendar in Settings: its colour, its name, how many events it holds,
 // then two switches. "Panel" shows or hides the calendar everywhere. "Bar"
-// lets the bar announce it: countdowns, Now, reminders and the join click.
+// lets the bar announce it: countdowns, Now, reminders and the join click,
+// plus the panel's Next up card.
 // A calendar hidden from the panel is out of the bar too, so its Bar switch
-// shows off, faded, and takes no click. It is not disabled: a disabled
-// control under the pointer can keep its hover fill.
+// shows off, faded, and takes no click, hover ring or hand cursor.
 Item {
   id: row
 
@@ -18,7 +18,8 @@ Item {
   property color swatch: "transparent"
   property string note: ""
   property bool shown: true
-  property bool announced: true
+  // Bar off in Settings: kept in the panel, not announced by the bar.
+  property bool quiet: false
   property int switchHeight: Style.space(18)
 
   signal panelToggled()
@@ -77,7 +78,7 @@ Item {
 
   ToggleSwitch {
     id: panelSwitch
-    anchors.right: barSwitch.left
+    anchors.right: barSlot.left
     anchors.rightMargin: Style.space(4)
     anchors.verticalCenter: parent.verticalCenter
     checked: row.shown
@@ -86,16 +87,25 @@ Item {
     onToggled: row.panelToggled()
   }
 
-  ToggleSwitch {
-    id: barSwitch
+  // A switch that takes no click also drops the room kept for its hover
+  // ring and gets narrower. This slot keeps the interactive width, so the
+  // column stays under its title either way.
+  Item {
+    id: barSlot
     anchors.right: parent.right
     anchors.rightMargin: Style.space(4)
     anchors.verticalCenter: parent.verticalCenter
-    checked: row.shown && row.announced
-    busy: !row.shown
-    opacity: row.shown ? 1 : 0.4
-    trackHeight: row.switchHeight
-    foreground: row.foreground
-    onToggled: row.barToggled()
+    width: panelSwitch.implicitWidth
+    height: panelSwitch.implicitHeight
+
+    ToggleSwitch {
+      anchors.centerIn: parent
+      checked: row.shown && !row.quiet
+      interactive: row.shown
+      opacity: row.shown ? 1 : 0.4
+      trackHeight: row.switchHeight
+      foreground: row.foreground
+      onToggled: row.barToggled()
+    }
   }
 }
