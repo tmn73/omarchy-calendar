@@ -42,6 +42,7 @@ class TestManifest(unittest.TestCase):
     def test_internal_state_stays_out_of_the_schema(self):
         keys = {item["key"] for item in self.manifest["barWidget"]["schema"]}
         self.assertNotIn("hiddenCalendars", keys)
+        self.assertNotIn("quietCalendars", keys)
 
     def test_manifest_declares_clock_replacement(self):
         self.assertEqual(

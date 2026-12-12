@@ -202,20 +202,20 @@ test('sameList compares two lists value by value, as text', () => {
   assert.equal(Model.sameList(undefined, ['a@x']), false)
 })
 
-test('toggleHiddenCalendar adds then removes', () => {
-  const once = Model.toggleHiddenCalendar([], 'moon@x')
+test('toggleCalendarIn adds then removes', () => {
+  const once = Model.toggleCalendarIn([], 'moon@x')
   assert.deepEqual(once, ['moon@x'])
-  assert.deepEqual(Model.toggleHiddenCalendar(once, 'moon@x'), [])
+  assert.deepEqual(Model.toggleCalendarIn(once, 'moon@x'), [])
 })
 
-test('toggleHiddenCalendar does not mutate its input', () => {
+test('toggleCalendarIn does not mutate its input', () => {
   const before = ['moon@x']
-  Model.toggleHiddenCalendar(before, 'work@x')
+  Model.toggleCalendarIn(before, 'work@x')
   assert.deepEqual(before, ['moon@x'])
 })
 
-test('toggleHiddenCalendar tolerates a null list', () => {
-  assert.deepEqual(Model.toggleHiddenCalendar(null, 'moon@x'), ['moon@x'])
+test('toggleCalendarIn tolerates a null list', () => {
+  assert.deepEqual(Model.toggleCalendarIn(null, 'moon@x'), ['moon@x'])
 })
 
 test('visibleEvents drops hidden calendars only', () => {
@@ -229,10 +229,34 @@ test('visibleEvents returns everything when nothing is hidden', () => {
   assert.equal(Model.visibleEvents(DOC.events, null).length, 3)
 })
 
-test('isCalendarHidden matches by id', () => {
-  assert.equal(Model.isCalendarHidden(['moon@x'], 'moon@x'), true)
-  assert.equal(Model.isCalendarHidden(['moon@x'], 'work@x'), false)
-  assert.equal(Model.isCalendarHidden([], 'work@x'), false)
+test('announcedEvents drops quiet calendars as well as hidden ones', () => {
+  const doc = [
+    { id: 'a', calendarId: 'me@x' },
+    { id: 'b', calendarId: 'partner@x' },
+    { id: 'c', calendarId: 'moon@x' }
+  ]
+  assert.deepEqual(Model.announcedEvents(doc, ['moon@x'], ['partner@x']).map(e => e.id), ['a'])
+  assert.deepEqual(Model.announcedEvents(doc, [], null).map(e => e.id), ['a', 'b', 'c'])
+})
+
+test('announcedEvents matches a quiet calendar reached through another Google account', () => {
+  const doc = [{ id: 'a', calendarId: 'gws:me%40x.com:partner@x' }]
+  assert.deepEqual(Model.announcedEvents(doc, [], ['partner@x']), [])
+})
+
+test('announcedEvents keeps the event type filters', () => {
+  const doc = [
+    { id: 'a', calendarId: 'me@x', eventType: 'workingLocation' },
+    { id: 'b', calendarId: 'me@x', responseStatus: 'declined' },
+    { id: 'c', calendarId: 'me@x' }
+  ]
+  assert.deepEqual(Model.announcedEvents(doc, [], [], { hideDeclined: true }).map(e => e.id), ['c'])
+})
+
+test('hasCalendar matches by id', () => {
+  assert.equal(Model.hasCalendar(['moon@x'], 'moon@x'), true)
+  assert.equal(Model.hasCalendar(['moon@x'], 'work@x'), false)
+  assert.equal(Model.hasCalendar([], 'work@x'), false)
 })
 
 const NOW = Date.parse('2026-08-10T09:00:00-05:00')
@@ -631,7 +655,7 @@ test('hidden shared calendars stay hidden when the account route changes', () =>
   assert.equal(Model.calendarIdentity(qualified.calendarId), original.calendarId)
   assert.equal(Model.eventIdentity(original), Model.eventIdentity(qualified))
   assert.deepEqual(Model.visibleEvents([original, qualified], [qualified.calendarId]), [])
-  assert.deepEqual(Model.toggleHiddenCalendar([qualified.calendarId], original.calendarId), [])
+  assert.deepEqual(Model.toggleCalendarIn([qualified.calendarId], original.calendarId), [])
   assert.deepEqual(Model.calendarsInDocument({ events: [qualified, original] }).map(c => c.id), [original.calendarId])
 })
 

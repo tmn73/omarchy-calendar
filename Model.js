@@ -596,17 +596,19 @@ function eventIdentity(event) {
   return JSON.stringify([calendarIdentity(event && event.calendarId), text(event && event.id)])
 }
 
-function hiddenCalendarIds(hidden) {
-  if (!Array.isArray(hidden)) return []
-  return Array.from(new Set(hidden.map(calendarIdentity)))
+// A stored list of calendar IDs, such as hiddenCalendars or quietCalendars,
+// with each ID reduced to its identity and no ID twice.
+function calendarIdList(list) {
+  if (!Array.isArray(list)) return []
+  return Array.from(new Set(list.map(calendarIdentity)))
 }
 
-function isCalendarHidden(hidden, calendarId) {
-  return hiddenCalendarIds(hidden).indexOf(calendarIdentity(calendarId)) !== -1
+function hasCalendar(list, calendarId) {
+  return calendarIdList(list).indexOf(calendarIdentity(calendarId)) !== -1
 }
 
 // True when two lists hold the same values in the same order, compared as
-// text the way isCalendarHidden reads them.
+// text the way hasCalendar reads them.
 function sameList(a, b) {
   var first = a || []
   var second = b || []
@@ -618,9 +620,9 @@ function sameList(a, b) {
 
 // Returns a new list rather than mutating, so the caller can hand the result
 // straight to persistSettings without touching the settings object in place.
-function toggleHiddenCalendar(hidden, calendarId) {
+function toggleCalendarIn(list, calendarId) {
   var id = calendarIdentity(calendarId)
-  var next = hiddenCalendarIds(hidden)
+  var next = calendarIdList(list)
   var index = next.indexOf(id)
   if (index >= 0) next.splice(index, 1)
   else next.push(id)
@@ -652,7 +654,7 @@ function visibleEvents(events, hidden, options) {
   var opts = options || {}
   var dropNoisy = opts.hideWorkingLocation !== false
   var dropDeclined = opts.hideDeclined === true
-  var hiddenIds = hiddenCalendarIds(hidden)
+  var hiddenIds = calendarIdList(hidden)
 
   var visible = []
   for (var i = 0; i < events.length; i++) {
@@ -663,6 +665,14 @@ function visibleEvents(events, hidden, options) {
     visible.push(event)
   }
   return visible
+}
+
+// What the bar may announce: the visible events, minus the calendars kept
+// quiet (Bar off in Settings). A quiet calendar stays in the panel's agenda
+// and the month grid, but gets no countdown, no Now label, no progress line,
+// no reminder and no join click. The panel's Next up card skips it too.
+function announcedEvents(events, hidden, quiet, options) {
+  return visibleEvents(events, calendarIdList(hidden).concat(calendarIdList(quiet)), options)
 }
 
 // ---- Links

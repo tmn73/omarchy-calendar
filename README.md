@@ -85,6 +85,9 @@ time away for an event title would be a downgrade you pay for all day.
 - **English and Portuguese**, following your locale or set by hand
 - Per-calendar visibility, week start, countdown lead time and a 24 h or 12 h
   time format
+- A calendar can stay in the panel but out of the bar: switch off its **Bar**
+  column in Settings › Calendars, and it gets no countdown, no reminder, no
+  join click and no Next up card. Useful for a partner's or a shared calendar
 - Google's working-location markers hidden by default, declined invitations
   struck through
 - Everything the built-in Omarchy clock does: label formats, right click to
@@ -597,7 +600,7 @@ under it that says what it does.
 |---|---|
 | Panel | A preset: Minimal or Standard. Where the agenda sits: beside or under the calendar. A switch for each block: year and life progress, shortcut legend, quick add, next event card and its progress bar, upcoming days |
 | Bar | Your own clock format, with a live preview, on one line or one per line of the clock on a vertical bar. It joins the formats the format button goes through (right click by default), and a format that is already one of them is pointed out. A format written by hand in `shell.json` is kept the same way on the first right click. How early the bar announces what is next: never, 5, 15, 30 or 60 minutes. How many characters of the title it shows before the ellipsis. How long "Now" stays on during an event, and whether the next event takes over. A progress line under "Now": off, the line alone, or with the time left or the end time. Desktop reminders, and whether they name the event. A preview puts your choices in words. What each mouse button does on the clock: open the panel, join the meeting or change the format, with at least one button on the panel |
-| Calendars | Show or hide each calendar, with its event count. The list comes from your own events, so it needs no configuration. Then working location events (Google's work-from-home markers, hidden by default) and declined invitations (struck through when shown) |
+| Calendars | Each calendar, with its event count, a Panel switch and a Bar switch. Panel off hides it everywhere. Bar off keeps it in the agenda and the month, with no countdown, reminder, join click or Next up card. The list comes from your own events, so it needs no configuration. Then working location events (Google's work-from-home markers, hidden by default) and declined invitations (struck through when shown) |
 | General | Language: Automatic follows your locale, or English, or Português. The first day of the week. Whether the panel can create and edit events. Lunar dates under each day, by Vietnamese, Chinese or Korean rules, from 1976 to 2050, off by default. The sync state: event count, source and last sync time |
 
 Event times follow `eventTimeFormat` in `shell.json`, a Qt date-time format
