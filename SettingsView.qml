@@ -43,6 +43,7 @@ Item {
   // Calendars
   property var calendars: []
   property var hiddenCalendars: []
+  property var quietCalendars: []
   property var calendarCounts: ({})
   property bool showWorkingLocation: false
   property bool hideDeclined: false
@@ -70,6 +71,7 @@ Item {
   // A text field let go of the keys, so the panel can take them back.
   signal editingFinished()
   signal calendarToggled(string calendarId)
+  signal quietToggled(string calendarId)
   signal workingLocationToggled()
   signal hideDeclinedToggled()
   signal weekStartToggled()
@@ -269,10 +271,12 @@ Item {
         language: root.language
         calendars: root.calendars
         hiddenCalendars: root.hiddenCalendars
+        quietCalendars: root.quietCalendars
         counts: root.calendarCounts
         showWorkingLocation: root.showWorkingLocation
         hideDeclined: root.hideDeclined
         onCalendarToggled: function(calendarId) { root.calendarToggled(calendarId) }
+        onQuietToggled: function(calendarId) { root.quietToggled(calendarId) }
         onWorkingLocationToggled: root.workingLocationToggled()
         onHideDeclinedToggled: root.hideDeclinedToggled()
       }

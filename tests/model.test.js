@@ -229,6 +229,30 @@ test('visibleEvents returns everything when nothing is hidden', () => {
   assert.equal(Model.visibleEvents(DOC.events, null).length, 3)
 })
 
+test('announcedEvents drops quiet calendars as well as hidden ones', () => {
+  const doc = [
+    { id: 'a', calendarId: 'me@x' },
+    { id: 'b', calendarId: 'partner@x' },
+    { id: 'c', calendarId: 'moon@x' }
+  ]
+  assert.deepEqual(Model.announcedEvents(doc, ['moon@x'], ['partner@x']).map(e => e.id), ['a'])
+  assert.deepEqual(Model.announcedEvents(doc, [], null).map(e => e.id), ['a', 'b', 'c'])
+})
+
+test('announcedEvents matches a quiet calendar reached through another Google account', () => {
+  const doc = [{ id: 'a', calendarId: 'gws:me%40x.com:partner@x' }]
+  assert.deepEqual(Model.announcedEvents(doc, [], ['partner@x']), [])
+})
+
+test('announcedEvents keeps the event type filters', () => {
+  const doc = [
+    { id: 'a', calendarId: 'me@x', eventType: 'workingLocation' },
+    { id: 'b', calendarId: 'me@x', responseStatus: 'declined' },
+    { id: 'c', calendarId: 'me@x' }
+  ]
+  assert.deepEqual(Model.announcedEvents(doc, [], [], { hideDeclined: true }).map(e => e.id), ['c'])
+})
+
 test('isCalendarHidden matches by id', () => {
   assert.equal(Model.isCalendarHidden(['moon@x'], 'moon@x'), true)
   assert.equal(Model.isCalendarHidden(['moon@x'], 'work@x'), false)

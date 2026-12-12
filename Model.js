@@ -665,6 +665,14 @@ function visibleEvents(events, hidden, options) {
   return visible
 }
 
+// What the bar may announce: the visible events, minus the calendars kept
+// quiet. A quiet calendar stays in the panel and the month grid, but gets no
+// Now or Next, no progress line, no reminder and no join click. The quiet
+// list has the same shape as the hidden one.
+function announcedEvents(events, hidden, quiet, options) {
+  return visibleEvents(events, hiddenCalendarIds(hidden).concat(hiddenCalendarIds(quiet)), options)
+}
+
 // ---- Links
 
 // Only https is ever launched. A meeting link is supplied by whoever sent the

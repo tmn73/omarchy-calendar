@@ -163,6 +163,8 @@ Panel {
   // round-trips through shell.json asynchronously, so a binding would still
   // serve the old value when a second click arrives.
   property var hiddenCalendars: []
+  // Calendars the panel shows but the bar does not announce.
+  property var quietCalendars: []
 
   // ---- Writing. The sync lists the calendars the panel may change; with no
   //      list, quick add goes to Google Calendar in the browser instead,
@@ -364,6 +366,8 @@ Panel {
   function adoptSettings() {
     var next = Model.hiddenCalendarIds(setting("hiddenCalendars", []))
     if (!Model.sameList(root.hiddenCalendars, next)) root.hiddenCalendars = next
+    var quiet = Model.hiddenCalendarIds(setting("quietCalendars", []))
+    if (!Model.sameList(root.quietCalendars, quiet)) root.quietCalendars = quiet
   }
 
   // Applied locally first so the panel redraws on the click itself; the
@@ -384,6 +388,11 @@ Panel {
   function toggleCalendar(calendarId) {
     root.hiddenCalendars = Model.toggleHiddenCalendar(root.hiddenCalendars, calendarId)
     persistSettings({ hiddenCalendars: root.hiddenCalendars })
+  }
+
+  function toggleQuietCalendar(calendarId) {
+    root.quietCalendars = Model.toggleHiddenCalendar(root.quietCalendars, calendarId)
+    persistSettings({ quietCalendars: root.quietCalendars })
   }
 
   function setWeekStart(day) {
@@ -1155,6 +1164,7 @@ Panel {
                   languageSetting: String(root.setting("language", "auto"))
                   calendars: Model.calendarsInDocument(root.eventDoc)
                   hiddenCalendars: root.hiddenCalendars
+                  quietCalendars: root.quietCalendars
                   calendarCounts: Model.calendarEventCounts(root.eventDoc)
                   layout: root.layout
                   showWorkingLocation: root.showWorkingLocation
@@ -1192,6 +1202,7 @@ Panel {
                   onPicked: function(values) { root.persistSettings(values) }
                   onEditingFinished: root.focusKeys()
                   onCalendarToggled: function(calendarId) { root.toggleCalendar(calendarId) }
+                  onQuietToggled: function(calendarId) { root.toggleQuietCalendar(calendarId) }
                   onWorkingLocationToggled: root.persistSettings({ showWorkingLocation: !root.showWorkingLocation })
                   onHideDeclinedToggled: root.persistSettings({ hideDeclined: !root.hideDeclined })
                   onWeekStartToggled: root.toggleWeekStart()

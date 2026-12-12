@@ -7,7 +7,8 @@ import "Strings.js" as Strings
 
 // The Calendars section of Settings: one switch per calendar, with how many
 // events it holds, then the kinds of events that stay out by default. A
-// hidden calendar disappears from the panel and the bar alike.
+// hidden calendar disappears from the panel and the bar alike. A calendar
+// can also stay in the panel but out of the bar: see "Announced in the bar".
 Column {
   id: root
 
@@ -16,14 +17,24 @@ Column {
   property string language: "en"
   property var calendars: []
   property var hiddenCalendars: []
+  property var quietCalendars: []
   // { calendarId: number of events }
   property var counts: ({})
   property bool showWorkingLocation: false
   property bool hideDeclined: false
 
   signal calendarToggled(string calendarId)
+  signal quietToggled(string calendarId)
   signal workingLocationToggled()
   signal hideDeclinedToggled()
+
+  // A hidden calendar is already out of the bar, so it has no row here.
+  readonly property var shownCalendars: calendars.filter(function(calendar) {
+    return !Model.isCalendarHidden(hiddenCalendars, calendar.id)
+  })
+  readonly property int quietCount: shownCalendars.filter(function(calendar) {
+    return Model.isCalendarHidden(quietCalendars, calendar.id)
+  }).length
 
   readonly property int hiddenCount: calendars.filter(function(calendar) {
     return Model.isCalendarHidden(hiddenCalendars, calendar.id)
@@ -75,6 +86,43 @@ Column {
       note: String(root.counts[modelData.id] || 0)
       checked: !Model.isCalendarHidden(root.hiddenCalendars, modelData.id)
       onActivated: root.calendarToggled(modelData.id)
+    }
+  }
+
+  Item { width: 1; height: Style.space(8); visible: root.shownCalendars.length > 0 }
+
+  SettingsCaption {
+    visible: root.shownCalendars.length > 0
+    foreground: root.foreground
+    fontFamily: root.fontFamily
+    text: root.tr("settings.announcedInBar")
+    note: root.quietCount > 0
+      ? Strings.trn(root.language, "settings.quietCalendars", root.quietCount)
+      : ""
+  }
+
+  Text {
+    visible: root.shownCalendars.length > 0
+    width: parent.width
+    text: root.tr("settings.announcedInBarHint")
+    color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.50)
+    font.family: root.fontFamily
+    font.pixelSize: Style.font.caption
+    wrapMode: Text.WordWrap
+  }
+
+  Repeater {
+    model: root.shownCalendars
+
+    ToggleRow {
+      required property var modelData
+
+      foreground: root.foreground
+      fontFamily: root.fontFamily
+      label: modelData.name
+      swatch: modelData.color
+      checked: !Model.isCalendarHidden(root.quietCalendars, modelData.id)
+      onActivated: root.quietToggled(modelData.id)
     }
   }
 

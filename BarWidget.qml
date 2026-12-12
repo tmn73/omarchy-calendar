@@ -46,12 +46,18 @@ BarWidget {
     var stored = setting("hiddenCalendars", [])
     return Array.isArray(stored) ? stored : []
   }
-  readonly property var visibleEvents: Model.visibleEvents(allEvents, hiddenCalendars, {
+  readonly property var quietCalendars: {
+    var stored = setting("quietCalendars", [])
+    return Array.isArray(stored) ? stored : []
+  }
+  // Everything the bar acts on: the label, the reminders and the join click.
+  // A quiet calendar stays in the panel, which reads the document itself.
+  readonly property var announcedEvents: Model.announcedEvents(allEvents, hiddenCalendars, quietCalendars, {
     hideWorkingLocation: true,
     hideDeclined: true
   })
 
-  readonly property var barState: Model.barState(visibleEvents, nowMs, setting("announceLeadMinutes", 15), {
+  readonly property var barState: Model.barState(announcedEvents, nowMs, setting("announceLeadMinutes", 15), {
     liveUntilEnd: setting("duringEvent", "untilEnd") !== "firstMinutes",
     keepCurrent: setting("nextDuringEvent", "announce") === "keep"
   })
@@ -121,7 +127,7 @@ BarWidget {
   // With an event, the click was on its visible Join chip. Without one it
   // was blind, so a link from an unknown host opens the panel instead.
   function join(event) {
-    var meeting = event || Model.meetingToJoin(visibleEvents, Date.now(), barState.event)
+    var meeting = event || Model.meetingToJoin(announcedEvents, Date.now(), barState.event)
     var url = event ? Model.meetingJoinUrlFor(meeting) : Model.blindJoinUrl(meeting)
     if (url) Qt.openUrlExternally(url)
     else if (Model.meetingUrlFor(meeting)) open()
@@ -248,7 +254,7 @@ BarWidget {
 
   Reminders {
     id: reminders
-    events: root.visibleEvents
+    events: root.announcedEvents
     enabled: root.setting("reminders", true) !== false
     details: root.setting("reminderDetails", false) === true
     language: root.language
