@@ -85,6 +85,9 @@ time away for an event title would be a downgrade you pay for all day.
 - **English and Portuguese**, following your locale or set by hand
 - Per-calendar visibility, week start, countdown lead time and a 24 h or 12 h
   time format
+- A calendar can stay in the panel but out of the bar: switch off its **Bar**
+  column in Settings › Calendars, and it gets no countdown, no reminder and no
+  join click. Useful for a partner's or a shared calendar
 - Google's working-location markers hidden by default, declined invitations
   struck through
 - Everything the built-in Omarchy clock does: label formats, right click to
