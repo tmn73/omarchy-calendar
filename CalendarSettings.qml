@@ -1,14 +1,15 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 
 import "Model.js" as Model
 import "Strings.js" as Strings
 
-// The Calendars section of Settings: one switch per calendar, with how many
-// events it holds, then the kinds of events that stay out by default. A
-// hidden calendar disappears from the panel and the bar alike. A calendar
-// can also stay in the panel but out of the bar: see "Announced in the bar".
+// The Calendars section of Settings: one row per calendar, with how many
+// events it holds and two switches, Panel and Bar, then the kinds of events
+// that stay out by default. A calendar off in Panel disappears from the panel
+// and the bar alike. A calendar off in Bar stays in the panel only.
 Column {
   id: root
 
@@ -28,17 +29,24 @@ Column {
   signal workingLocationToggled()
   signal hideDeclinedToggled()
 
-  // A hidden calendar is already out of the bar, so it has no row here.
-  readonly property var shownCalendars: calendars.filter(function(calendar) {
+  readonly property int switchHeight: Style.space(18)
+  // Shown in the panel but kept out of the bar. A hidden calendar is out of
+  // both, so it does not count here.
+  readonly property int quietCount: calendars.filter(function(calendar) {
     return !Model.isCalendarHidden(hiddenCalendars, calendar.id)
-  })
-  readonly property int quietCount: shownCalendars.filter(function(calendar) {
-    return Model.isCalendarHidden(quietCalendars, calendar.id)
+      && Model.isCalendarHidden(quietCalendars, calendar.id)
   }).length
 
   readonly property int hiddenCount: calendars.filter(function(calendar) {
     return Model.isCalendarHidden(hiddenCalendars, calendar.id)
   }).length
+
+  function captionNote() {
+    var parts = [String(calendars.length)]
+    if (hiddenCount > 0) parts.push(Strings.trn(language, "settings.hiddenCalendars", hiddenCount))
+    if (quietCount > 0) parts.push(Strings.trn(language, "settings.quietCalendars", quietCount))
+    return parts.join(" · ")
+  }
 
   function tr(key, args) {
     return Strings.tr(root.language, key, args)
@@ -58,9 +66,7 @@ Column {
     foreground: root.foreground
     fontFamily: root.fontFamily
     text: root.tr("settings.calendarsShown")
-    note: root.hiddenCount > 0
-      ? root.calendars.length + " · " + Strings.trn(root.language, "settings.hiddenCalendars", root.hiddenCount)
-      : String(root.calendars.length)
+    note: root.captionNote()
   }
 
   Text {
@@ -73,56 +79,68 @@ Column {
     wrapMode: Text.WordWrap
   }
 
-  Repeater {
-    model: root.calendars
-
-    ToggleRow {
-      required property var modelData
-
-      foreground: root.foreground
-      fontFamily: root.fontFamily
-      label: modelData.name
-      swatch: modelData.color
-      note: String(root.counts[modelData.id] || 0)
-      checked: !Model.isCalendarHidden(root.hiddenCalendars, modelData.id)
-      onActivated: root.calendarToggled(modelData.id)
-    }
-  }
-
-  Item { width: 1; height: Style.space(8); visible: root.shownCalendars.length > 0 }
-
-  SettingsCaption {
-    visible: root.shownCalendars.length > 0
-    foreground: root.foreground
-    fontFamily: root.fontFamily
-    text: root.tr("settings.announcedInBar")
-    note: root.quietCount > 0
-      ? Strings.trn(root.language, "settings.quietCalendars", root.quietCount)
-      : ""
-  }
-
   Text {
-    visible: root.shownCalendars.length > 0
+    visible: root.calendars.length > 0
     width: parent.width
-    text: root.tr("settings.announcedInBarHint")
+    text: root.tr("settings.barColumnHint")
     color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.50)
     font.family: root.fontFamily
     font.pixelSize: Style.font.caption
     wrapMode: Text.WordWrap
   }
 
-  Repeater {
-    model: root.shownCalendars
+  // The column titles, each centred over its switch in the rows below.
+  Item {
+    visible: root.calendars.length > 0
+    width: parent.width
+    height: barTitle.implicitHeight
 
-    ToggleRow {
+    ToggleSwitch {
+      id: sizer
+      visible: false
+      trackHeight: root.switchHeight
+    }
+
+    Text {
+      id: barTitle
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(4)
+      width: sizer.implicitWidth
+      horizontalAlignment: Text.AlignHCenter
+      text: root.tr("settings.columnBar")
+      color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.55)
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+
+    Text {
+      anchors.right: barTitle.left
+      anchors.rightMargin: Style.space(4)
+      width: sizer.implicitWidth
+      horizontalAlignment: Text.AlignHCenter
+      text: root.tr("settings.columnPanel")
+      color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.55)
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+  }
+
+  Repeater {
+    model: root.calendars
+
+    CalendarRow {
       required property var modelData
 
       foreground: root.foreground
       fontFamily: root.fontFamily
+      switchHeight: root.switchHeight
       label: modelData.name
       swatch: modelData.color
-      checked: !Model.isCalendarHidden(root.quietCalendars, modelData.id)
-      onActivated: root.quietToggled(modelData.id)
+      note: String(root.counts[modelData.id] || 0)
+      shown: !Model.isCalendarHidden(root.hiddenCalendars, modelData.id)
+      announced: !Model.isCalendarHidden(root.quietCalendars, modelData.id)
+      onPanelToggled: root.calendarToggled(modelData.id)
+      onBarToggled: root.quietToggled(modelData.id)
     }
   }
 
