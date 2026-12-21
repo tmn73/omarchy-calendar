@@ -87,6 +87,83 @@ class OccurrencesTest(unittest.TestCase):
         self.assertEqual([c["DTSTART"].dt for c in found], [c["DTSTART"].dt for c in expected])
         self.assertEqual(len(found), 61)
 
+    def _feed(self, body):
+        icalendar, _rie = ics._load_libs()
+        return icalendar.Calendar.from_ical(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:t\r\n%sEND:VCALENDAR\r\n" % body
+        )
+
+    def test_a_feeds_past_never_reaches_the_recurrence_library(self):
+        # The library asks every series about every slice of the window, so
+        # a Google feed with years of history cost a minute of CPU per sync.
+        _icalendar, rie = ics._load_libs()
+        past = "".join(
+            "BEGIN:VEVENT\r\nUID:p%d\r\nDTSTART:20200101T090000Z\r\n"
+            "DTEND:20200101T100000Z\r\nEND:VEVENT\r\n" % n for n in range(3000)
+        )
+        ended = "".join(
+            "BEGIN:VEVENT\r\nUID:e%d\r\nDTSTART:20200101T090000Z\r\n"
+            "RRULE:FREQ=WEEKLY;UNTIL=20210101T000000Z\r\nEND:VEVENT\r\n" % n
+            for n in range(300)
+        )
+        current = ("BEGIN:VEVENT\r\nUID:c\r\nDTSTART:20260801T090000Z\r\n"
+                   "DTEND:20260801T091500Z\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT\r\n")
+        calendar = self._feed(past + ended + current)
+        handed = []
+        real_of = rie.of
+
+        def spy(given, *args, **kwargs):
+            handed.append(given)
+            return real_of(given, *args, **kwargs)
+
+        with mock.patch.object(rie, "of", spy):
+            found = budget.occurrences(rie, calendar, START, END)
+        self.assertEqual(len(found), 61)
+        self.assertEqual([str(c["UID"]) for c in handed[0].walk("VEVENT")], ["c"])
+
+    def test_pruning_keeps_what_the_window_can_show(self):
+        _icalendar, rie = ics._load_libs()
+        calendar = self._feed(
+            # A series that ended, with one occurrence moved into the window.
+            "BEGIN:VEVENT\r\nUID:s\r\nDTSTART:20260101T090000Z\r\n"
+            "DTEND:20260101T100000Z\r\nRRULE:FREQ=WEEKLY;UNTIL=20260301T000000Z\r\n"
+            "END:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:s\r\nRECURRENCE-ID:20260108T090000Z\r\n"
+            "DTSTART:20260810T090000Z\r\nDTEND:20260810T100000Z\r\nEND:VEVENT\r\n"
+            # Began before the window, still running inside it.
+            "BEGIN:VEVENT\r\nUID:long\r\nDTSTART:20260720T090000Z\r\n"
+            "DURATION:P20D\r\nEND:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:allday\r\nDTSTART;VALUE=DATE:20260731\r\n"
+            "DTEND;VALUE=DATE:20260802\r\nEND:VEVENT\r\n"
+            # Nowhere near the window.
+            "BEGIN:VEVENT\r\nUID:old\r\nDTSTART:20200101T090000Z\r\n"
+            "DTEND:20200101T100000Z\r\nEND:VEVENT\r\n"
+        )
+        found = budget.occurrences(rie, calendar, START, END)
+        expected = rie.of(calendar).between(START, END)
+        key = lambda c: (str(c["UID"]), str(c["DTSTART"].dt))
+        self.assertEqual(sorted(map(key, found)), sorted(map(key, expected)))
+        self.assertEqual(sorted(str(c["UID"]) for c in found), ["allday", "long", "s"])
+        self.assertEqual(
+            [str(c["UID"]) for c in budget.within(calendar, START, END).walk("VEVENT")],
+            # The ended series and the old event go; the moved occurrence stays.
+            ["s", "long", "allday"],
+        )
+
+    def test_a_series_ended_just_before_the_window_keeps_its_running_last_event(self):
+        # 23:00 to 01:00 every night until 31 July: the last one is still
+        # running when the window opens at midnight on 1 August.
+        _icalendar, rie = ics._load_libs()
+        calendar = self._feed(
+            "BEGIN:VEVENT\r\nUID:night\r\nDTSTART:20260701T230000Z\r\n"
+            "DTEND:20260702T010000Z\r\nRRULE:FREQ=DAILY;UNTIL=20260731T230000Z\r\n"
+            "END:VEVENT\r\n"
+        )
+        found = budget.occurrences(rie, calendar, START, END)
+        expected = rie.of(calendar).between(START, END)
+        self.assertEqual([c["DTSTART"].dt for c in found], [c["DTSTART"].dt for c in expected])
+        self.assertEqual(len(found), 1)
+
 
 class SyncBudgetTest(unittest.TestCase):
     def sync(self, client):
