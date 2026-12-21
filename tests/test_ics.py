@@ -3,6 +3,7 @@
 import base64
 import contextlib
 import io
+import time
 import unittest
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -191,6 +192,25 @@ class TestWindowsTimezones(unittest.TestCase):
 
     def test_a_feed_without_windows_ids_is_untouched(self):
         self.assertIs(ics._windows_tzids_to_iana(FEED), FEED)
+
+    def test_a_folded_tzid_line_is_still_mapped(self):
+        feed = (b"BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:Romance Standard\r\n  Time\r\n"
+                b"END:VTIMEZONE\r\nBEGIN:VEVENT\r\nDTSTART;TZID=Romance Standard Time:20260921T100000\r\n"
+                b"END:VEVENT\r\nEND:VCALENDAR\r\n")
+        text = ics._windows_tzids_to_iana(feed).decode()
+        self.assertNotIn("VTIMEZONE", text)
+        self.assertIn("DTSTART;TZID=Europe/Paris:20260921T100000", text)
+
+    def test_unterminated_timezone_blocks_cost_linear_time(self):
+        # One mappable zone makes the rewrite run; the rest is a pile of
+        # blocks that never end. A lazy regex rescanned the whole text for
+        # each of them and took minutes on this size.
+        head = (b"BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:Romance Standard Time\r\n"
+                b"END:VTIMEZONE\r\n")
+        body = head + b"BEGIN:VTIMEZONE\r\n" * 20000
+        started = time.monotonic()
+        ics._windows_tzids_to_iana(body)
+        self.assertLess(time.monotonic() - started, 2)
 
     def test_outlook_times_land_across_the_dst_change(self):
         _calendars, rows = sync_rows(client(fetch=lambda url: OUTLOOK_FEED))

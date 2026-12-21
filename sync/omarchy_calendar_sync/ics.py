@@ -53,6 +53,33 @@ class IcsMissing(IcsError):
     """python-icalendar or python-recurring-ical-events is not installed."""
 
 
+def _drop_mapped_timezones(text, mapped):
+    """Cut every VTIMEZONE whose TZID is in `mapped`. One forward pass with
+    str.find, so a feed full of unterminated blocks costs time linear in its
+    size (a lazy regex rescanned to the end of the text for each one)."""
+    out = []
+    pos = 0
+    while True:
+        start = text.find("BEGIN:VTIMEZONE", pos)
+        if start == -1:
+            break
+        end = text.find("END:VTIMEZONE", start)
+        if end == -1:
+            break
+        stop = end + len("END:VTIMEZONE")
+        if text.startswith("\r\n", stop):
+            stop += 2
+        elif text.startswith("\n", stop):
+            stop += 1
+        found = re.search(r"^TZID:(.+?)\r?$", text[start:stop], flags=re.M)
+        out.append(text[pos:start])
+        if not (found and found.group(1) in mapped):
+            out.append(text[start:stop])
+        pos = stop
+    out.append(text[pos:])
+    return "".join(out)
+
+
 def _windows_tzids_to_iana(body):
     """Outlook feeds name their zones the Windows way ("Romance Standard
     Time") and define each one with rules that start in 1601. icalendar builds
@@ -85,11 +112,7 @@ def _windows_tzids_to_iana(body):
     if not mapped:
         return body
 
-    def drop_block(match):
-        found = re.search(r"^TZID:(.+?)\r?$", match.group(0), flags=re.M)
-        return "" if found and found.group(1) in mapped else match.group(0)
-
-    text = re.sub(r"BEGIN:VTIMEZONE\r?\n.*?END:VTIMEZONE\r?\n", drop_block, text, flags=re.S)
+    text = _drop_mapped_timezones(text, mapped)
     for tzid, iana in mapped.items():
         text = re.sub(r'TZID="?%s"?(?=[:;])' % re.escape(tzid), "TZID=" + iana, text)
     return text.encode("utf-8") if was_bytes else text
