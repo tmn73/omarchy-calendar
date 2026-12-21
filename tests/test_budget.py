@@ -150,6 +150,20 @@ class OccurrencesTest(unittest.TestCase):
             ["s", "long", "allday"],
         )
 
+    def test_a_series_ended_just_before_the_window_keeps_its_running_last_event(self):
+        # 23:00 to 01:00 every night until 31 July: the last one is still
+        # running when the window opens at midnight on 1 August.
+        _icalendar, rie = ics._load_libs()
+        calendar = self._feed(
+            "BEGIN:VEVENT\r\nUID:night\r\nDTSTART:20260701T230000Z\r\n"
+            "DTEND:20260702T010000Z\r\nRRULE:FREQ=DAILY;UNTIL=20260731T230000Z\r\n"
+            "END:VEVENT\r\n"
+        )
+        found = budget.occurrences(rie, calendar, START, END)
+        expected = rie.of(calendar).between(START, END)
+        self.assertEqual([c["DTSTART"].dt for c in found], [c["DTSTART"].dt for c in expected])
+        self.assertEqual(len(found), 1)
+
 
 class SyncBudgetTest(unittest.TestCase):
     def sync(self, client):

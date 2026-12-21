@@ -144,10 +144,6 @@ def _may_fall_within(component, start, end):
         # A moved occurrence: its new slot may be in the window even when
         # its series is not, so the library must see it.
         return True
-    rules = _listed(component.get("RRULE") or [])
-    if rules or component.get("RDATE") is not None:
-        return component.get("RDATE") is not None or any(
-            not _ended_before(rule, start) for rule in rules)
     try:
         begins = _start(component, start.tzinfo)
         if begins is None:
@@ -162,6 +158,13 @@ def _may_fall_within(component, start, end):
             # An all-day event without DTEND lasts one day; a day is also
             # a safe margin for a timed one.
             finishes = begins + timedelta(days=1)
+        rules = _listed(component.get("RRULE") or [])
+        if rules or component.get("RDATE") is not None:
+            # The last occurrence of an ended series can still be running
+            # when the window opens, so look back by one event length.
+            reach = start - max(finishes - begins, timedelta(0))
+            return component.get("RDATE") is not None or any(
+                not _ended_before(rule, reach) for rule in rules)
         return begins <= end and finishes >= start
     except (TypeError, ValueError, AttributeError):
         return True
