@@ -53,6 +53,71 @@ class IcsMissing(IcsError):
     """python-icalendar or python-recurring-ical-events is not installed."""
 
 
+def _drop_mapped_timezones(text, mapped):
+    """Cut every VTIMEZONE whose TZID is in `mapped`. One forward pass with
+    str.find, so a feed full of unterminated blocks costs time linear in its
+    size (a lazy regex rescanned to the end of the text for each one)."""
+    out = []
+    pos = 0
+    while True:
+        start = text.find("BEGIN:VTIMEZONE", pos)
+        if start == -1:
+            break
+        end = text.find("END:VTIMEZONE", start)
+        if end == -1:
+            break
+        stop = end + len("END:VTIMEZONE")
+        if text.startswith("\r\n", stop):
+            stop += 2
+        elif text.startswith("\n", stop):
+            stop += 1
+        found = re.search(r"^TZID:(.+?)\r?$", text[start:stop], flags=re.M)
+        out.append(text[pos:start])
+        if not (found and found.group(1) in mapped):
+            out.append(text[start:stop])
+        pos = stop
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def _windows_tzids_to_iana(body):
+    """Outlook feeds name their zones the Windows way ("Romance Standard
+    Time") and define each one with rules that start in 1601. icalendar builds
+    a zone from that definition, and every offset lookup walks the transitions
+    since 1601, so expanding an ordinary work calendar took ~50 s of CPU.
+    Swap each Windows id that has an IANA equivalent for that id and drop its
+    VTIMEZONE, so tzdata is used instead. Ids without an equivalent, or whose
+    IANA zone this machine lacks, are left as they were."""
+    try:
+        from zoneinfo import ZoneInfo
+        from icalendar.timezone.windows_to_olson import WINDOWS_TO_OLSON
+    except ImportError:
+        return body
+    was_bytes = isinstance(body, (bytes, bytearray))
+    text = bytes(body).decode("utf-8", "replace") if was_bytes else body
+    if "BEGIN:VTIMEZONE" not in text:
+        return body
+    # Unfold content lines (RFC 5545 3.1) so a TZID never spans two lines.
+    text = re.sub(r"\r?\n[ \t]", "", text)
+    mapped = {}
+    for tzid in set(re.findall(r"^TZID:(.+?)\r?$", text, flags=re.M)):
+        iana = WINDOWS_TO_OLSON.get(tzid.strip())
+        if not iana:
+            continue
+        try:
+            ZoneInfo(iana)
+        except Exception:
+            continue
+        mapped[tzid] = iana
+    if not mapped:
+        return body
+
+    text = _drop_mapped_timezones(text, mapped)
+    for tzid, iana in mapped.items():
+        text = re.sub(r'TZID="?%s"?(?=[:;])' % re.escape(tzid), "TZID=" + iana, text)
+    return text.encode("utf-8") if was_bytes else text
+
+
 def _load_libs():
     try:
         import icalendar
@@ -464,6 +529,7 @@ class Ics:
             url = feed["url"]
             try:
                 body = self._fetch(url)
+                body = _windows_tzids_to_iana(body)
                 calendar = icalendar.Calendar.from_ical(body)
             except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as error:
                 # One broken feed must not sink the others.

@@ -3,6 +3,7 @@
 import base64
 import contextlib
 import io
+import time
 import unittest
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -134,6 +135,91 @@ def sync_rows(c):
     for cal in calendars:
         rows.extend(normalize.normalize_all(c.events(cal["id"], lo, hi), cal, SAO_PAULO))
     return calendars, rows
+
+
+OUTLOOK_FEED = b"""BEGIN:VCALENDAR\r
+VERSION:2.0\r
+PRODID:Microsoft Exchange Server 2010\r
+X-WR-CALNAME:Work\r
+BEGIN:VTIMEZONE\r
+TZID:Romance Standard Time\r
+BEGIN:STANDARD\r
+DTSTART:16010101T030000\r
+TZOFFSETFROM:+0200\r
+TZOFFSETTO:+0100\r
+RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10\r
+END:STANDARD\r
+BEGIN:DAYLIGHT\r
+DTSTART:16010101T020000\r
+TZOFFSETFROM:+0100\r
+TZOFFSETTO:+0200\r
+RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\r
+END:DAYLIGHT\r
+END:VTIMEZONE\r
+BEGIN:VTIMEZONE\r
+TZID:Customized Time Zone\r
+BEGIN:STANDARD\r
+DTSTART:16010101T000000\r
+TZOFFSETFROM:+0300\r
+TZOFFSETTO:+0300\r
+END:STANDARD\r
+END:VTIMEZONE\r
+BEGIN:VEVENT\r
+UID:weekly@outlook\r
+DTSTART;TZID=Romance Standard Time:20260921T100000\r
+DTEND;TZID=Romance Standard Time:20260921T103000\r
+RRULE:FREQ=WEEKLY;BYDAY=MO\r
+SUMMARY:Weekly\r
+END:VEVENT\r
+BEGIN:VEVENT\r
+UID:custom@outlook\r
+DTSTART;TZID="Customized Time Zone":20261002T120000\r
+DTEND;TZID="Customized Time Zone":20261002T130000\r
+SUMMARY:Custom\r
+END:VEVENT\r
+END:VCALENDAR\r
+"""
+
+
+class TestWindowsTimezones(unittest.TestCase):
+    def test_windows_ids_become_iana_and_their_vtimezone_is_dropped(self):
+        text = ics._windows_tzids_to_iana(OUTLOOK_FEED).decode()
+        self.assertNotIn("Romance Standard Time", text)
+        self.assertIn("DTSTART;TZID=Europe/Paris:20260921T100000", text)
+        # An id with no IANA equivalent keeps its definition.
+        self.assertIn("TZID:Customized Time Zone", text)
+        self.assertIn('TZID="Customized Time Zone"', text)
+
+    def test_a_feed_without_windows_ids_is_untouched(self):
+        self.assertIs(ics._windows_tzids_to_iana(FEED), FEED)
+
+    def test_a_folded_tzid_line_is_still_mapped(self):
+        feed = (b"BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:Romance Standard\r\n  Time\r\n"
+                b"END:VTIMEZONE\r\nBEGIN:VEVENT\r\nDTSTART;TZID=Romance Standard Time:20260921T100000\r\n"
+                b"END:VEVENT\r\nEND:VCALENDAR\r\n")
+        text = ics._windows_tzids_to_iana(feed).decode()
+        self.assertNotIn("VTIMEZONE", text)
+        self.assertIn("DTSTART;TZID=Europe/Paris:20260921T100000", text)
+
+    def test_unterminated_timezone_blocks_cost_linear_time(self):
+        # One mappable zone makes the rewrite run; the rest is a pile of
+        # blocks that never end. A lazy regex rescanned the whole text for
+        # each of them and took minutes on this size.
+        head = (b"BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:Romance Standard Time\r\n"
+                b"END:VTIMEZONE\r\n")
+        body = head + b"BEGIN:VTIMEZONE\r\n" * 20000
+        started = time.monotonic()
+        ics._windows_tzids_to_iana(body)
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_outlook_times_land_across_the_dst_change(self):
+        _calendars, rows = sync_rows(client(fetch=lambda url: OUTLOOK_FEED))
+        weekly = {r["dateKey"]: r for r in rows if r["title"] == "Weekly"}
+        # 10:00 Paris is 05:00 in Sao Paulo in summer time, 06:00 after 25 Oct.
+        self.assertEqual(weekly["2026-10-19"]["start"], "2026-10-19T05:00:00-03:00")
+        self.assertEqual(weekly["2026-10-26"]["start"], "2026-10-26T06:00:00-03:00")
+        custom = [r for r in rows if r["title"] == "Custom"]
+        self.assertEqual(custom[0]["start"], "2026-10-02T06:00:00-03:00")
 
 
 class TestFeeds(unittest.TestCase):
