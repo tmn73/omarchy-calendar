@@ -8,7 +8,7 @@ times a rule like FREQ=SECONDLY repeats inside the window.
 import contextlib
 import resource
 import signal
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 
 from .errors import SyncError
 
@@ -134,6 +134,56 @@ def ceiling(calendar, start, end):
     return total
 
 
+def _may_fall_within(component, start, end):
+    """False only for a VEVENT that cannot give an occurrence between start
+    and end: a one-off event wholly outside the window, or a series whose
+    every rule ended before it. Anything unsure is kept."""
+    if component.name != "VEVENT":
+        return True
+    if component.get("RECURRENCE-ID") is not None:
+        # A moved occurrence: its new slot may be in the window even when
+        # its series is not, so the library must see it.
+        return True
+    rules = _listed(component.get("RRULE") or [])
+    if rules or component.get("RDATE") is not None:
+        return component.get("RDATE") is not None or any(
+            not _ended_before(rule, start) for rule in rules)
+    try:
+        begins = _start(component, start.tzinfo)
+        if begins is None:
+            return True
+        finish = component.get("DTEND")
+        duration = component.get("DURATION")
+        if finish is not None:
+            finishes = _instant(finish.dt, start.tzinfo)
+        elif duration is not None:
+            finishes = begins + duration.dt
+        else:
+            # An all-day event without DTEND lasts one day; a day is also
+            # a safe margin for a timed one.
+            finishes = begins + timedelta(days=1)
+        return begins <= end and finishes >= start
+    except (TypeError, ValueError, AttributeError):
+        return True
+
+
+def within(calendar, start, end):
+    """calendar without the events that cannot occur between start and end.
+
+    The recurrence library walks the window a slice at a time and asks every
+    series in the calendar about each slice, so its cost grows with the
+    events a feed holds, not with the window: a Google feed carries every
+    event since the account was opened. Leaving the past out first keeps a
+    sync of a feed with thousands of old events to a second or two."""
+    kept = [c for c in calendar.subcomponents if _may_fall_within(c, start, end)]
+    if len(kept) == len(calendar.subcomponents):
+        return calendar
+    pruned = calendar.__class__()
+    pruned.update(calendar)
+    pruned.subcomponents = kept
+    return pruned
+
+
 def occurrences(rie, calendar, start, end, limit=None):
     """The occurrences of calendar between start and end, like
     rie.of(calendar).between, but computed one at a time, so a rule that
@@ -144,7 +194,7 @@ def occurrences(rie, calendar, start, end, limit=None):
     if ceiling(calendar, start, end) > limit:
         raise TooManyEvents("rules that could give more than %d events in a day" % limit)
     found = []
-    for component in rie.of(calendar).after(start):
+    for component in rie.of(within(calendar, start, end)).after(start):
         # after() yields in the order of start time.
         begins = _start(component, end.tzinfo)
         if begins is not None and begins > end:
