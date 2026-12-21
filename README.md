@@ -31,7 +31,9 @@ time away for an event title would be a downgrade you pay for all day.
   the middle, and the selected event's details on the right. The details
   column only opens when you click something
 - **A day at a glance.** Hover a day in the month grid to see its events in
-  their calendar colors. The list scrolls when the day is busy
+  their calendar colors. The list scrolls when the day is busy. In the week
+  view, hover the all-day "+N" to see the all-day events that did not fit,
+  or click it to open the day in the agenda
 - **Your layout.** Settings › Panel picks a preset or turns each block on
   or off: year progress, the shortcut legend (a keyboard icon beside the settings button), quick add, the next up card
   and its progress bar, and the upcoming days. Standard shows them all. Minimal is one narrow

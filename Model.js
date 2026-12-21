@@ -947,12 +947,23 @@ function dayPreview(index, key, limit, nowMs) {
   var sections = sortedItems(eventsForDateKey(index, key))
   var items = sections.allDay.concat(sections.timed)
   var max = Math.max(0, Number(limit) || 0)
+  return { rows: previewRows(items.slice(0, max), key, nowMs), more: Math.max(0, items.length - max) }
+}
+
+// The all-day events the week view folds into "+N": the day's all-day events
+// after the first `shown`, in the order of the all-day band, as dayPreview's
+// rows. The tooltip lists only these, since the rest are on screen.
+function hiddenAllDayPreview(index, key, shown, nowMs) {
+  var allDay = sortedItems(eventsForDateKey(index, key)).allDay
+  return { rows: previewRows(allDay.slice(Math.max(0, Number(shown) || 0)), key, nowMs), more: 0 }
+}
+
+// The tooltip rows for agenda items on the day `key`, see dayPreview.
+function previewRows(items, key, nowMs) {
   var dayStart = dayStartMs(key)
-  var rows = []
-  for (var i = 0; i < Math.min(max, items.length); i++) {
-    var item = items[i]
+  return items.map(function(item) {
     var phase = eventPhase(item, nowMs)
-    rows.push({
+    return {
       title: item.displayTitle,
       allDay: item.allDay === true,
       startMs: !item.allDay && item.startMs >= dayStart ? item.startMs : null,
@@ -961,9 +972,8 @@ function dayPreview(index, key, limit, nowMs) {
       current: phase === "now",
       done: item.done === true,
       declined: isDeclined(item)
-    })
-  }
-  return { rows: rows, more: Math.max(0, items.length - max) }
+    }
+  })
 }
 
 // One day of the agenda. Every item is the event plus kind, done,
