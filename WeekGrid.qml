@@ -19,6 +19,7 @@ Column {
   property real nowMs: 0
   property string timeFormat: "HH:mm"
   property string weekLabel: ""
+  property var hiddenAllDayPreview: function(key, shown) { return null }
 
   signal daySelected(string key)
   signal eventSelected(var item)
@@ -58,6 +59,7 @@ Column {
     property bool bar: true
     readonly property color tint: item ? item.color || Commons.Color.accent : root.foreground
     readonly property bool selected: item !== null && root.identityOf(item) === root.selectedEventKey
+    readonly property bool hovered: chipMouse.containsMouse
 
     signal clicked()
 
@@ -180,13 +182,33 @@ Column {
           }
         }
 
-        Label {
+        // The all-day events the band has no room for: hovering lists them,
+        // a click selects the day so the agenda shows all of it.
+        Chip {
+          id: moreChip
           visible: allDayColumn.hidden > 0
+          width: allDayColumn.width
           height: root.allDayRowHeight
-          verticalAlignment: Text.AlignVCenter
-          leftPadding: Style.space(5)
-          opacity: 0.60
-          text: "+" + allDayColumn.hidden
+          bar: false
+          more: Math.max(0, allDayColumn.hidden)
+          onClicked: root.daySelected(allDayColumn.modelData.key)
+          onHoveredChanged: if (!hovered) { moreTip.held = true; holdTimer.restart() }
+
+          // Leaving the chip for the tooltip crosses a small gap; this keeps
+          // the tooltip up long enough to reach it, as on the month grid.
+          Timer {
+            id: holdTimer
+            interval: 250
+            onTriggered: moreTip.held = false
+          }
+
+          DayTooltip {
+            id: moreTip
+            property bool held: false
+            show: moreChip.visible && (moreChip.hovered || held || cardHovered)
+            preview: show ? root.hiddenAllDayPreview(allDayColumn.modelData.key, root.allDayShown) : null
+            fontFamily: root.fontFamily
+          }
         }
       }
     }

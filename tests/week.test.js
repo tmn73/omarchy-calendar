@@ -1,7 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert')
 const { loadQmlJs } = require('./load-qml-js.js')
-const { localMs } = require('./local-time.js')
+const { localIso, localMs } = require('./local-time.js')
 
 const Model = loadQmlJs('Model.js')
 
@@ -59,4 +59,44 @@ test('weekBlocks: a pile of overlapping events stays linear', () => {
   assert.ok(Date.now() - began < 500, 'took ' + (Date.now() - began) + ' ms')
   assert.deepEqual(blocks.map((b) => [b.more || b.item.title, b.column, b.columns]),
     [['e0', 0, 3], ['e1', 1, 3], [99998, 2, 3]])
+})
+
+const DAY = '2026-08-10'
+const allDay = (title, extra = {}) => ({
+  id: title, title, allDay: true, dateKey: DAY, start: DAY, end: '2026-08-11',
+  calendarId: 'me', calendarName: 'Me', ...extra
+})
+const hidden = (events, shown = 2, nowMs = localMs(2026, 7, 10, 12, 0)) =>
+  Model.hiddenAllDayPreview(Model.indexEventsByDate(events), DAY, shown, nowMs)
+
+test('hiddenAllDayPreview: the all-day events past the ones the band shows', () => {
+  const result = hidden([allDay('a'), allDay('b'), allDay('c'), allDay('d')])
+  assert.deepEqual(result.rows.map((r) => [r.title, r.allDay]), [['c', true], ['d', true]])
+  assert.equal(result.more, 0)
+})
+
+test('hiddenAllDayPreview: follows the band order, deadlines first and finished tasks last', () => {
+  const events = [allDay('✓ Old task'), allDay('Retreat'), allDay('Deadline: Report'), allDay('Inbox', { calendarName: 'Todoist' })]
+  const band = Model.sortedItems(Model.eventsForDateKey(Model.indexEventsByDate(events), DAY)).allDay
+  assert.deepEqual(band.map((i) => i.displayTitle), ['Report', 'Retreat', 'Inbox', 'Old task'])
+  assert.deepEqual(hidden(events).rows.map((r) => r.title), ['Inbox', 'Old task'])
+})
+
+test('hiddenAllDayPreview: nothing when the band has room, and never a timed event', () => {
+  const timed = {
+    id: 't', title: 'Standup', allDay: false, dateKey: DAY,
+    start: localIso(2026, 7, 10, 9, 0), end: localIso(2026, 7, 10, 10, 0), calendarId: 'me', calendarName: 'Me'
+  }
+  assert.deepEqual(hidden([allDay('a'), allDay('b'), timed]).rows, [])
+  assert.deepEqual(hidden([allDay('a'), allDay('b'), allDay('c'), timed]).rows.map((r) => r.title), ['c'])
+})
+
+test('hiddenAllDayPreview: keeps the color and the struck states', () => {
+  const rows = hidden([
+    allDay('a'), allDay('b'),
+    allDay('Offsite', { color: '#4ea1d3', responseStatus: 'declined' }),
+    allDay('✓ Send invoice')
+  ]).rows
+  assert.deepEqual(rows.map((r) => [r.title, r.color, r.done, r.declined, r.past]),
+    [['Offsite', '#4ea1d3', false, true, false], ['Send invoice', '', true, false, false]])
 })

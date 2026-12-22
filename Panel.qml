@@ -61,7 +61,16 @@ Panel {
   // the agenda's, then the day's events. The tooltip scrolls, so the cap is
   // only a guard against a day full of imported noise.
   function dayPreview(key) {
-    var preview = Model.dayPreview(root.eventIndex, key, 50, root.nowMs)
+    return root.formatPreview(key, Model.dayPreview(root.eventIndex, key, 50, root.nowMs))
+  }
+
+  // The same tooltip on the week view's all-day "+N": only the all-day
+  // events the band has no room for.
+  function hiddenAllDayPreview(key, shown) {
+    return root.formatPreview(key, Model.hiddenAllDayPreview(root.eventIndex, key, shown, root.nowMs))
+  }
+
+  function formatPreview(key, preview) {
     var relative = Model.relativeDayLabel(key, root.todayKey, root.language)
     var date = root.formatDate(Model.dateFromKey(key, root.today), "long")
     return {
@@ -1121,6 +1130,7 @@ Panel {
                 nowMs: root.nowMs
                 timeFormat: root.eventTimeFormat
                 weekLabel: root.weekLabel
+                hiddenAllDayPreview: function(key, shown) { return root.hiddenAllDayPreview(key, shown) }
                 onDaySelected: function(key) { root.selectDay(key) }
                 onEventSelected: function(item) { root.selectEvent(item) }
                 onWeekStepped: function(delta) { root.moveSelectedDay(delta * 7) }
