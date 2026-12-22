@@ -17,23 +17,24 @@ sys.pycache_prefix = os.path.join(
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from omarchy_calendar_sync.cli import EXIT_BAD_CONFIG, EXIT_OK, EXIT_SYNC_FAILED, main  # noqa: E402
+from omarchy_calendar_sync.cli import EXIT_SYNC_FAILED, main  # noqa: E402
+
+# One sync may take 120 s and systemd stops the unit at 180 s, so a new try
+# only starts while a full sync still fits.
+RETRY_WINDOW_SEC = 50
 
 
-def run_with_retry(runner=main, max_attempts=3, backoff_step_sec=3, sleep_fn=time.sleep):
-    """Retry transient sync failures (EXIT_SYNC_FAILED) with linear backoff.
-
-    Returns immediately on EXIT_OK or EXIT_BAD_CONFIG so configuration errors
-    are never delayed.
-    """
-    rc = EXIT_SYNC_FAILED
+def run_with_retry(runner=main, max_attempts=3, backoff_step_sec=3, sleep_fn=time.sleep, clock=time.monotonic):
+    """Retry a sync that failed in a way that can pass, such as no network
+    right after boot or resume. Every other exit code returns at once."""
+    started = clock()
     for attempt in range(1, max_attempts + 1):
         rc = runner()
-        if rc in (EXIT_OK, EXIT_BAD_CONFIG):
-            break
-        if attempt < max_attempts:
-            sleep_fn(attempt * backoff_step_sec)
-    return rc
+        delay = attempt * backoff_step_sec
+        if (rc != EXIT_SYNC_FAILED or attempt == max_attempts
+                or clock() - started + delay > RETRY_WINDOW_SEC):
+            return rc
+        sleep_fn(delay)
 
 
 if __name__ == "__main__":

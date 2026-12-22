@@ -90,5 +90,20 @@ class TestEntryPoints(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(sleeps, [3, 6])
 
+    def test_sync_wrapper_does_not_retry_what_will_not_recover(self):
+        mod = self._load_sync_wrapper()
+        sleeps = []
+        self.assertEqual(mod.run_with_retry(runner=lambda: 3, sleep_fn=sleeps.append), 3)
+        self.assertEqual(sleeps, [])
+
+    def test_sync_wrapper_starts_no_try_that_systemd_would_cut(self):
+        mod = self._load_sync_wrapper()
+        sleeps = []
+        times = iter([0, 60])
+        rc = mod.run_with_retry(runner=lambda: 1, sleep_fn=sleeps.append, clock=lambda: next(times))
+        self.assertEqual(rc, 1)
+        self.assertEqual(sleeps, [])
+
+
 if __name__ == "__main__":
     unittest.main()

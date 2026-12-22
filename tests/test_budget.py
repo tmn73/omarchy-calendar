@@ -221,7 +221,7 @@ class SyncBudgetTest(unittest.TestCase):
                     contextlib.redirect_stderr(io.StringIO()) as stderr:
                 code = run_quietly(FakeGws(calendars=calendars, events=[_event(n) for n in range(10)]),
                                    config.DEFAULTS, NOW, out, BOGOTA)
-            self.assertEqual(code, cli.EXIT_SYNC_FAILED)
+            self.assertEqual(code, cli.EXIT_WILL_NOT_RECOVER)
             self.assertEqual(out.read_text(), "last good file")
         self.assertIn("every calendar was skipped", stderr.getvalue())
         self.assertNotIn("auth login", stderr.getvalue())
@@ -288,7 +288,7 @@ class DeadlineTest(unittest.TestCase):
                     mock.patch.object(budget, "cap_memory"), \
                     mock.patch("sys.stderr"):
                 code = cli.main(["--out", str(out)])
-            self.assertEqual(code, cli.EXIT_SYNC_FAILED)
+            self.assertEqual(code, cli.EXIT_WILL_NOT_RECOVER)
             self.assertEqual(out.read_text(), "old")
 
     def test_a_helper_that_hangs_is_stopped(self):
