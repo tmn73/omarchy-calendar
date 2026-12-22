@@ -21,6 +21,9 @@ from .localzone import resolve_local_timezone
 EXIT_OK = 0
 EXIT_SYNC_FAILED = 1
 EXIT_BAD_CONFIG = 2
+# Another try would end the same way: the time, memory or size limits, or an
+# invalid document.
+EXIT_WILL_NOT_RECOVER = 3
 
 
 def write_atomic(path, doc):
@@ -212,6 +215,8 @@ def run(client, cfg, now, out_path, local_tz):
         hint = None if isinstance(error, _EverythingSkipped) else client.auth_hint(cfg)
         if hint:
             print(hint, file=sys.stderr)
+        if isinstance(error, (_EverythingSkipped, budget.TookTooLong)):
+            return EXIT_WILL_NOT_RECOVER
         return EXIT_SYNC_FAILED
 
     rows = config_module.drop_excluded_events(rows, cfg)
@@ -247,7 +252,7 @@ def run(client, cfg, now, out_path, local_tz):
     if problems:
         for problem in problems:
             print(f"refusing to write invalid document: {problem}", file=sys.stderr)
-        return EXIT_SYNC_FAILED
+        return EXIT_WILL_NOT_RECOVER
 
     write_atomic(out_path, doc)
     print(f"wrote {len(rows)} rows from {len(calendars)} calendars to {out_path}")
@@ -307,11 +312,11 @@ def main(argv=None):
     except budget.TookTooLong as error:
         # Past the deadline in the write itself; the old file stays.
         print(f"sync failed: {error}", file=sys.stderr)
-        return EXIT_SYNC_FAILED
+        return EXIT_WILL_NOT_RECOVER
     except MemoryError:
         print(f"sync failed: it needed more than {budget.MAX_MEMORY_BYTES // (1024 * 1024)} MB",
               file=sys.stderr)
-        return EXIT_SYNC_FAILED
+        return EXIT_WILL_NOT_RECOVER
 
 
 if __name__ == "__main__":
