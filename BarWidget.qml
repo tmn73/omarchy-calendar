@@ -38,7 +38,14 @@ BarWidget {
   // ---- Events. Read here, for the label, the reminders and the panel. The
   //      panel is only built when it is first opened, and shows the document
   //      this widget holds rather than reading the file a second time.
-  property var eventDoc: null
+  property var syncedEventDoc: null
+  property var localEvents: []
+  readonly property var eventDoc: {
+    if (localEvents.length === 0) return syncedEventDoc
+    return Object.assign({}, syncedEventDoc, {
+      events: (syncedEventDoc ? syncedEventDoc.events : []).concat(localEvents)
+    })
+  }
   // The file was written by a newer sync than this widget reads.
   property bool eventVersionMismatch: false
   readonly property var allEvents: eventDoc ? eventDoc.events : []
@@ -91,7 +98,7 @@ BarWidget {
 
   function applyEvents(raw) {
     var read = Model.parseEventsDocument(raw)
-    root.eventDoc = read.doc
+    root.syncedEventDoc = read.doc
     root.eventVersionMismatch = read.mismatch
   }
 
@@ -249,6 +256,18 @@ BarWidget {
     printErrors: false
     onLoaded: root.applyEvents(text())
     onLoadFailed: root.applyEvents("")
+    onFileChanged: reload()
+  }
+
+  FileView {
+    path: (Quickshell.env("HOME") || "") + "/.config/omarchy/calendar-local-events.json"
+    watchChanges: true
+    printErrors: false
+    onLoaded: {
+      var doc = Model.parseEventsDocument(text()).doc
+      root.localEvents = doc ? doc.events : []
+    }
+    onLoadFailed: root.localEvents = []
     onFileChanged: reload()
   }
 
