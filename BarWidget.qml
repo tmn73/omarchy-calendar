@@ -40,12 +40,7 @@ BarWidget {
   //      this widget holds rather than reading the file a second time.
   property var syncedEventDoc: null
   property var localEvents: []
-  readonly property var eventDoc: {
-    if (localEvents.length === 0) return syncedEventDoc
-    return Object.assign({}, syncedEventDoc, {
-      events: (syncedEventDoc ? syncedEventDoc.events : []).concat(localEvents)
-    })
-  }
+  readonly property var eventDoc: Model.withLocalEvents(syncedEventDoc, localEvents)
   // The file was written by a newer sync than this widget reads.
   property bool eventVersionMismatch: false
   readonly property var allEvents: eventDoc ? eventDoc.events : []
@@ -102,9 +97,16 @@ BarWidget {
     root.eventVersionMismatch = read.mismatch
   }
 
+  function applyLocalEvents(raw) {
+    var read = Model.readLocalEvents(raw)
+    root.localEvents = read.events
+    if (read.problem) console.warn("tmn73.calendar: " + localEventsFile.path + ": " + read.problem)
+  }
+
   function refresh() {
     displayDate = new Date()
     eventsFile.reload()
+    localEventsFile.reload()
     if (panelLoader.item && panelLoader.item.refresh) panelLoader.item.refresh()
   }
 
@@ -259,15 +261,15 @@ BarWidget {
     onFileChanged: reload()
   }
 
+  // Optional events of the user's own, shown beside the synced ones. The sync
+  // never writes this file. Most people have none, so a missing one is silent.
   FileView {
+    id: localEventsFile
     path: (Quickshell.env("HOME") || "") + "/.config/omarchy/calendar-local-events.json"
     watchChanges: true
     printErrors: false
-    onLoaded: {
-      var doc = Model.parseEventsDocument(text()).doc
-      root.localEvents = doc ? doc.events : []
-    }
-    onLoadFailed: root.localEvents = []
+    onLoaded: root.applyLocalEvents(text())
+    onLoadFailed: root.applyLocalEvents("")
     onFileChanged: reload()
   }
 

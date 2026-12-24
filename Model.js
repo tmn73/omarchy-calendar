@@ -519,6 +519,107 @@ function parseEventsDocument(raw) {
   return result
 }
 
+// The optional file of events kept beside the sync, written by hand or by a
+// script, read into { events, problem }. The bundled sync writes clean rows
+// and the rest of the widget trusts them, so a row it could not use is left
+// out here: one bad row must not take the synced events down with it.
+// `problem` says what was wrong with the file, or is "".
+//
+// It does not go through parseEventsDocument, which keeps only the last file
+// it read: two files would evict each other from it.
+var LOCAL_TEXT_FIELDS = ["id", "calendarId", "calendarName", "color", "start", "end", "title", "location",
+  "description", "meetingUrl", "eventUrl", "eventType", "responseStatus", "googleAccount"]
+
+function readLocalEvents(raw) {
+  var source = text(raw)
+  if (source.trim() === "") return { events: [], problem: "" }
+
+  var parsed = null
+  try {
+    parsed = JSON.parse(source)
+  } catch (error) {
+    return { events: [], problem: "not valid JSON: " + error.message }
+  }
+  if (!parsed || parsed.version !== 1) return { events: [], problem: "it needs \"version\": 1" }
+  if (!Array.isArray(parsed.events)) return { events: [], problem: "it needs an \"events\" list" }
+
+  var events = []
+  var seen = {}
+  var skipped = 0
+  var first = ""
+  for (var i = 0; i < parsed.events.length; i++) {
+    var row = parsed.events[i]
+    var reason = localRowProblem(row)
+    if (!reason) {
+      var event = localEvent(row)
+      var key = eventIdentity(event) + event.dateKey
+      if (!seen[key]) {
+        seen[key] = true
+        events.push(event)
+        continue
+      }
+      reason = "another event of that day has the same \"id\""
+    }
+    skipped++
+    if (!first) first = "event " + (i + 1) + (row && row.title ? " (" + text(row.title) + ")" : "") + ": " + reason
+  }
+  return {
+    events: events,
+    problem: skipped === 0 ? "" : skipped + " of " + parsed.events.length + " events left out, first " + first
+  }
+}
+
+// What stops a row from being shown and announced on the day it says, or ""
+// for a good one. Each of these would otherwise go wrong in silence: an event
+// at the wrong hour, or a reminder that never comes.
+function localRowProblem(row) {
+  if (!row || typeof row !== "object") return "not an event"
+  if (text(row.id) === "") return "it needs an \"id\" of its own"
+  if (row.allDay !== undefined && typeof row.allDay !== "boolean") return "\"allDay\" must be true or false, without quotes"
+  if (!isDayKey(row.dateKey)) return "\"dateKey\" must be a real day, as YYYY-MM-DD"
+
+  var allDay = isLocalAllDay(row)
+  if (allDay && !isDayKey(text(row.start).substr(0, 10))) return "\"start\" is not a date"
+  var range = timeRange({ start: row.start, end: row.end, allDay: allDay })
+  if (isNaN(range.start)) return "\"start\" is not a date"
+  // A multi-day event has one row per day, so a later day is fine. The day
+  // counts both as written and as it falls here: they differ for a start in
+  // UTC, and for any fixed offset once the computer is in another time zone.
+  var written = [row.start, row.end].map(function(value) { return text(value).substr(0, 10) }).filter(isDayKey)
+  var days = written.concat([keyForMs(range.start), keyForMs(range.end)]).sort()
+  if (row.dateKey < days[0] || row.dateKey > days[days.length - 1])
+    return "\"dateKey\" is not a day between \"start\" and \"end\""
+  return ""
+}
+
+function isDayKey(value) {
+  var key = text(value)
+  return /^\d{4}-\d{2}-\d{2}$/.test(key) && keyForDate(dateFromKey(key)) === key
+}
+
+// A start with no time is an all-day event, whether the row says so or not.
+function isLocalAllDay(row) {
+  return row.allDay === true || /^\d{4}-\d{2}-\d{2}$/.test(text(row.start))
+}
+
+// A clean copy of a good row. `local` marks it as one the event command
+// knows nothing about.
+function localEvent(row) {
+  var event = Object.assign({}, row, { allDay: isLocalAllDay(row), local: true })
+  LOCAL_TEXT_FIELDS.forEach(function(field) {
+    if (event[field] !== undefined) event[field] = text(event[field])
+  })
+  return event
+}
+
+// The synced document with the local events added. Everything else in it
+// (syncedAt, writableCalendars) stays the sync's own. Without local events
+// it is the same document, so nothing is copied for those who have none.
+function withLocalEvents(doc, localEvents) {
+  if (!localEvents || localEvents.length === 0) return doc
+  return Object.assign({}, doc, { events: ((doc && doc.events) || []).concat(localEvents) })
+}
+
 function indexEventsByDate(events) {
   var index = {}
   if (!events || !events.length) return index
@@ -1666,10 +1767,11 @@ function syncState(doc, nowMs, intervalSeconds) {
 }
 
 // ---- Writing. The sync decides what the panel may change: a calendar is
-//      writable only when it is in the file's writableCalendars list.
+//      writable only when it is in the file's writableCalendars list. A
+//      local event never is, even under a writable calendar's id.
 
 function isWritable(event, writableCalendars) {
-  if (!event || !writableCalendars || !writableCalendars.length) return false
+  if (!event || event.local || !writableCalendars || !writableCalendars.length) return false
   for (var i = 0; i < writableCalendars.length; i++)
     if (writableCalendars[i] && writableCalendars[i].id === event.calendarId) return true
   return false
