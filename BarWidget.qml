@@ -38,7 +38,9 @@ BarWidget {
   // ---- Events. Read here, for the label, the reminders and the panel. The
   //      panel is only built when it is first opened, and shows the document
   //      this widget holds rather than reading the file a second time.
-  property var eventDoc: null
+  property var syncedEventDoc: null
+  property var localEvents: []
+  readonly property var eventDoc: Model.withLocalEvents(syncedEventDoc, localEvents)
   // The file was written by a newer sync than this widget reads.
   property bool eventVersionMismatch: false
   readonly property var allEvents: eventDoc ? eventDoc.events : []
@@ -91,13 +93,20 @@ BarWidget {
 
   function applyEvents(raw) {
     var read = Model.parseEventsDocument(raw)
-    root.eventDoc = read.doc
+    root.syncedEventDoc = read.doc
     root.eventVersionMismatch = read.mismatch
+  }
+
+  function applyLocalEvents(raw) {
+    var read = Model.readLocalEvents(raw)
+    root.localEvents = read.events
+    if (read.problem) console.warn("tmn73.calendar: " + localEventsFile.path + ": " + read.problem)
   }
 
   function refresh() {
     displayDate = new Date()
     eventsFile.reload()
+    localEventsFile.reload()
     if (panelLoader.item && panelLoader.item.refresh) panelLoader.item.refresh()
   }
 
@@ -249,6 +258,18 @@ BarWidget {
     printErrors: false
     onLoaded: root.applyEvents(text())
     onLoadFailed: root.applyEvents("")
+    onFileChanged: reload()
+  }
+
+  // Optional events of the user's own, shown beside the synced ones. The sync
+  // never writes this file. Most people have none, so a missing one is silent.
+  FileView {
+    id: localEventsFile
+    path: (Quickshell.env("HOME") || "") + "/.config/omarchy/calendar-local-events.json"
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.applyLocalEvents(text())
+    onLoadFailed: root.applyLocalEvents("")
     onFileChanged: reload()
   }
 

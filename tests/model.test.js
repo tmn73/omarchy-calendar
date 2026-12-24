@@ -48,6 +48,105 @@ test('parseEventsDocument reads the file again once its text changes', () => {
   assert.equal(Model.parseEventsDocument('').doc, null)
 })
 
+const LOCAL = { id: 'x', calendarId: 'local', dateKey: '2026-08-12', title: 'Dentist', start: '2026-08-12T15:00:00-05:00' }
+const localFile = (events) => JSON.stringify({ version: 1, events })
+
+test('readLocalEvents reads the rows and marks them as local', () => {
+  assert.deepEqual(Model.readLocalEvents(localFile([LOCAL])), { events: [{ ...LOCAL, allDay: false, local: true }], problem: '' })
+})
+
+test('readLocalEvents says nothing about a missing or empty file', () => {
+  for (const raw of ['', ' \n', null, undefined])
+    assert.deepEqual(Model.readLocalEvents(raw), { events: [], problem: '' }, String(raw))
+})
+
+test('readLocalEvents says why a file cannot be read', () => {
+  const problem = (raw) => {
+    const read = Model.readLocalEvents(raw)
+    assert.deepEqual(read.events, [], raw)
+    return read.problem
+  }
+  assert.match(problem('{"version": 1, "events": [],}'), /not valid JSON/)
+  for (const raw of ['{"events": []}', '{"version": 2, "events": []}', 'null', '[]'])
+    assert.match(problem(raw), /"version": 1/, raw)
+  assert.match(problem('{"version": 1, "events": "none"}'), /"events" list/)
+})
+
+test('readLocalEvents leaves out only the bad rows, and names the first', () => {
+  const read = Model.readLocalEvents(localFile([LOCAL, { ...LOCAL, id: 'y', title: 'Gym', start: 'soon' }, null]))
+  assert.deepEqual(read.events.map((event) => event.id), ['x'])
+  assert.equal(read.problem, '2 of 3 events left out, first event 2 (Gym): "start" is not a date')
+})
+
+test('readLocalEvents says what is wrong with a row', () => {
+  const bad = [
+    [null, /not an event/],
+    ['text', /not an event/],
+    [{ ...LOCAL, id: undefined }, /"id"/],
+    [{ ...LOCAL, allDay: 'false' }, /"allDay"/],
+    [{ ...LOCAL, dateKey: undefined }, /real day/],
+    [{ ...LOCAL, dateKey: '12/08/2026' }, /real day/],
+    [{ ...LOCAL, dateKey: '2026-99-99' }, /real day/],
+    [{ ...LOCAL, dateKey: '2026-02-30' }, /real day/],
+    [{ ...LOCAL, start: undefined }, /"start"/],
+    [{ ...LOCAL, start: '2026-02-30', dateKey: '2026-03-02' }, /"start"/],
+    [{ ...LOCAL, dateKey: '2026-08-19' }, /between/],
+    [{ ...LOCAL, dateKey: '2026-08-11' }, /between/]
+  ]
+  for (const [row, reason] of bad) {
+    const read = Model.readLocalEvents(localFile([row]))
+    assert.deepEqual(read.events, [], JSON.stringify(row))
+    assert.match(read.problem, reason, JSON.stringify(row))
+  }
+})
+
+test('readLocalEvents refuses a repeated id on one day, not on the days of one event', () => {
+  const twice = Model.readLocalEvents(localFile([LOCAL, { ...LOCAL, title: 'Other' }]))
+  assert.equal(twice.events.length, 1)
+  assert.match(twice.problem, /event 2 \(Other\).*same "id"/)
+
+  const trip = { ...LOCAL, allDay: true, start: '2026-08-12', end: '2026-08-15' }
+  const days = Model.readLocalEvents(localFile(['2026-08-12', '2026-08-13', '2026-08-14'].map((dateKey) => ({ ...trip, dateKey }))))
+  assert.equal(days.events.length, 3)
+  assert.equal(days.problem, '')
+})
+
+test('readLocalEvents takes the day as written or as it falls here', () => {
+  const start = '2026-08-13T01:00:00Z'
+  for (const dateKey of ['2026-08-13', Model.keyForMs(Date.parse(start))])
+    assert.equal(Model.readLocalEvents(localFile([{ ...LOCAL, dateKey, start }])).problem, '', dateKey)
+})
+
+test('readLocalEvents takes a start with no time as an all-day event', () => {
+  const read = Model.readLocalEvents(localFile([{ ...LOCAL, start: '2026-08-12' }]))
+  assert.equal(read.events[0].allDay, true)
+  assert.equal(read.problem, '')
+})
+
+test('readLocalEvents turns the fields the widget reads as text into text', () => {
+  const { events } = Model.readLocalEvents(localFile([{ ...LOCAL, id: 7, calendarName: 2026, location: null }]))
+  assert.deepEqual([events[0].id, events[0].calendarName, events[0].location], ['7', '2026', ''])
+  const doc = Model.withLocalEvents({ version: 1, events: EVENTS }, events)
+  assert.ok(Model.calendarsInDocument(doc).some((calendar) => calendar.name === '2026'))
+})
+
+test('withLocalEvents hands back the synced document when there are no local events', () => {
+  const doc = { version: 1, events: EVENTS }
+  assert.equal(Model.withLocalEvents(doc, []), doc)
+  assert.equal(Model.withLocalEvents(null, []), null)
+})
+
+test('withLocalEvents shows local events when nothing is synced', () => {
+  assert.deepEqual(Model.withLocalEvents(null, [LOCAL]).events, [LOCAL])
+})
+
+test('withLocalEvents adds the events and keeps the rest of the synced document', () => {
+  const doc = { version: 1, syncedAt: 'now', writableCalendars: [ME_CAL], events: EVENTS.slice() }
+  const merged = Model.withLocalEvents(doc, [LOCAL])
+  assert.deepEqual(merged, { ...doc, events: EVENTS.concat(LOCAL) })
+  assert.equal(doc.events.length, EVENTS.length)
+})
+
 test('indexEventsByDate groups by dateKey', () => {
   const index = Model.indexEventsByDate(EVENTS)
   assert.equal(index['2026-08-10'].length, 3)
@@ -491,6 +590,7 @@ const ME_CAL = { id: 'me@example.com', name: 'Me', color: '#7bd148' }
 test('isWritable is true only for rows on a writable calendar', () => {
   assert.equal(Model.isWritable({ calendarId: 'me@example.com' }, [ME_CAL]), true)
   assert.equal(Model.isWritable({ calendarId: 'team@example.com' }, [ME_CAL]), false)
+  assert.equal(Model.isWritable({ calendarId: 'me@example.com', local: true }, [ME_CAL]), false)
   assert.equal(Model.isWritable({ calendarId: 'me@example.com' }, undefined), false)
 })
 

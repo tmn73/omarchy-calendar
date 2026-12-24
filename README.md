@@ -470,7 +470,7 @@ for the next sync, then try again.
 
 ## Use another source
 
-The widget has no idea Google exists. It reads one file and renders it:
+The widget has no idea Google exists. It renders the file the sync writes:
 
 ```
 ~/.local/state/omarchy/calendar-events.json
@@ -538,6 +538,53 @@ Writers other people have built:
 - [Thunderbird](https://gist.github.com/marijn070/413704a12a00f7501ab1d52dc08b9a4e)
   by @marijn070. A Nushell script that reads Thunderbird's local calendar, so
   every source you already aggregate in Thunderbird shows up in the widget.
+
+### Add local events beside a sync
+
+> **Community-maintained.** The author does not use a local events file, so the
+> people who use it are the ones who test it. When you open an issue about it,
+> say that you use the local events file.
+
+The sync rewrites its file every few minutes, so anything you add there is
+lost. Events of your own, typed by hand or written by a script, go in a second
+file, and the widget shows both:
+
+```
+~/.config/omarchy/calendar-local-events.json
+```
+
+```json
+{
+  "version": 1,
+  "events": [
+    {
+      "id": "dentist-2026-08-12",
+      "calendarId": "local",
+      "calendarName": "Local",
+      "color": "#ffad46",
+      "dateKey": "2026-08-12",
+      "start": "2026-08-12T15:00:00-05:00",
+      "end": "2026-08-12T16:00:00-05:00",
+      "allDay": false,
+      "title": "Dentist"
+    }
+  ]
+}
+```
+
+The format and the rules above are the same, plus these:
+
+- Every event needs an `id`, and two events of the same day cannot share one.
+- `dateKey` must be a day between `start` and `end`. Change both when you copy
+  an event to another day.
+- A `start` with no time (`2026-08-12`) makes an all-day event.
+- Keep a `calendarId` of their own, such as `local`: it gives them their own
+  switches in Settings › Calendars.
+- The panel does not edit or delete these events. Change the file instead.
+- `events.exclude` does not apply to them.
+- An event that breaks a rule is left out, and a file that is not valid JSON
+  shows no local events. `journalctl --user -t omarchy-shell | grep tmn73.calendar`
+  says which event and why.
 
 ## Keyboard
 
