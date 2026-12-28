@@ -140,11 +140,14 @@ def feed_url(value):
 
 
 def redact(url):
-    """A URL safe to log. The path of a private feed is the credential."""
-    text = feed_url(url)
-    scheme, _, rest = text.partition("://")
-    host = rest.split("/", 1)[0]
-    return "%s://%s/..." % (scheme, host) if host else "(no url)"
+    """A URL safe to log. The path of a private feed is the credential.
+
+    Split rather than counted on a slash: a feed URL can carry its secret in
+    the userinfo ("https://user:pass@host/feed.ics") or in a query with no
+    path at all ("https://host?token=..."), and neither is part of the host
+    that is safe to print. caldav.redact has always done it this way."""
+    parts = urllib.parse.urlsplit(feed_url(url))
+    return "%s://%s/..." % (parts.scheme, parts.hostname) if parts.hostname else "(no url)"
 
 
 def feed_id(url):

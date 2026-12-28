@@ -235,6 +235,16 @@ class TestFeeds(unittest.TestCase):
         self.assertNotIn("private", ics.feed_id(URL))
         self.assertEqual(ics.redact(URL), "https://calendar.google.com/...")
 
+    def test_a_secret_in_the_query_or_the_userinfo_stays_out_of_the_log(self):
+        # A feed whose token is the whole URL, with no path to cut at.
+        self.assertEqual(ics.redact("https://feeds.example.com?token=SECRET"),
+                         "https://feeds.example.com/...")
+        # Basic auth in the URL, which some private feeds still use.
+        self.assertEqual(ics.redact("https://me:hunter2@feeds.example.com/a.ics"),
+                         "https://feeds.example.com/...")
+        self.assertEqual(ics.redact("webcal://me:hunter2@feeds.example.com/a.ics"),
+                         "https://feeds.example.com/...")
+
     def test_public_and_embed_links_are_named_as_the_wrong_address(self):
         self.assertEqual(ics.url_problem(URL), "")
         self.assertEqual(ics.url_problem("webcal://x.example/a.ics"), "")
