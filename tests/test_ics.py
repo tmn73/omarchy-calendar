@@ -239,11 +239,19 @@ class TestFeeds(unittest.TestCase):
         # A feed whose token is the whole URL, with no path to cut at.
         self.assertEqual(ics.redact("https://feeds.example.com?token=SECRET"),
                          "https://feeds.example.com/...")
-        # Basic auth in the URL, which some private feeds still use.
+        # Basic auth in the URL.
         self.assertEqual(ics.redact("https://me:hunter2@feeds.example.com/a.ics"),
                          "https://feeds.example.com/...")
         self.assertEqual(ics.redact("webcal://me:hunter2@feeds.example.com/a.ics"),
                          "https://feeds.example.com/...")
+
+    def test_redact_keeps_the_port_and_never_raises(self):
+        self.assertEqual(ics.redact("https://nas.example:5232/a.ics"), "https://nas.example:5232/...")
+        self.assertEqual(ics.redact("https://[::1]:5232/a.ics"), "https://[::1]:5232/...")
+        for url in ("https://[bad/a.ics", "https://me:p[w@feeds.example.com/a.ics",
+                    "https://feeds.example.com:hunter2/a.ics"):
+            self.assertEqual(ics.redact(url), "(malformed url)")
+        self.assertEqual(ics.redact(""), "(no url)")
 
     def test_public_and_embed_links_are_named_as_the_wrong_address(self):
         self.assertEqual(ics.url_problem(URL), "")
@@ -394,6 +402,37 @@ class TestFailures(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ics.IcsError) as caught:
             client(fetch=fetch).calendars()
         self.assertNotIn("private", str(caught.exception))
+
+
+class TestMalformedAddresses(unittest.TestCase):
+    """Through calendars() and the real _http_get: the printed line is what
+    reaches the journal. Each address is refused before any connection."""
+
+    ADDRESSES = (
+        "https://me:hunter2@feeds.example.com/a.ics",
+        "https://me:hunter2[@feeds.example.com/a.ics",
+        "https://me:hunter2\u2100@feeds.example.com/a.ics",
+        "https://feeds.example.com/private-hunter2 x/a.ics",
+        "http://me:hunter2[@feeds.example.com/a.ics",
+    )
+
+    def test_a_malformed_feed_is_skipped_and_its_secret_stays_out_of_the_log(self):
+        good = "https://good.example/a.ics"
+        body = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nX-WR-CALNAME:Good\r\nEND:VCALENDAR\r\n"
+        for address in self.ADDRESSES:
+            with self.subTest(address):
+                source = ics.Ics([address, good],
+                                 fetch=lambda url: body if url == good else ics._http_get(url))
+                stdout = io.StringIO()
+                with contextlib.redirect_stdout(stdout):
+                    found = source.calendars()
+                self.assertEqual([calendar["name"] for calendar in found], ["Good"])
+                self.assertIn("skipping", stdout.getvalue())
+                self.assertNotIn("hunter2", stdout.getvalue())
+
+                with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ics.IcsError) as caught:
+                    ics.Ics([address]).calendars()
+                self.assertNotIn("hunter2", str(caught.exception))
 
 
 class TestBackendSelection(unittest.TestCase):
