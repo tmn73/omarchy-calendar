@@ -18,15 +18,17 @@ Column {
   property var identityOf: function(item) { return "" }
   property real nowMs: 0
   property string timeFormat: "HH:mm"
-  property string weekLabel: ""
+  property string rangeLabel: ""
   property var hiddenAllDayPreview: function(key, shown) { return null }
 
   signal daySelected(string key)
   signal eventSelected(var item)
-  signal weekStepped(int delta)
+  signal stepped(int delta)
 
   readonly property int timeColumnWidth: Style.space(46)
-  readonly property int dayWidth: Style.space(96)
+  // One day alone takes the width of the month grid.
+  readonly property bool singleDay: days.length === 1
+  readonly property int dayWidth: Style.space(singleDay ? 380 : 96)
   readonly property int daySpacing: Style.space(2)
   readonly property int hourHeight: Style.space(38)
   readonly property int allDayRowHeight: Style.space(18)
@@ -60,12 +62,14 @@ Column {
     readonly property color tint: item ? item.color || Commons.Color.accent : root.foreground
     readonly property bool selected: item !== null && root.identityOf(item) === root.selectedEventKey
     readonly property bool hovered: chipMouse.containsMouse
+    // "+N" selects its day, which a single day already is.
+    readonly property bool clickable: item !== null || !root.singleDay
 
     signal clicked()
 
     radius: Style.cornerRadius
     clip: true
-    color: Util.alpha(chip.tint, chip.selected ? 0.60 : chipMouse.containsMouse ? 0.46 : 0.30)
+    color: Util.alpha(chip.tint, chip.selected ? 0.60 : chipMouse.containsMouse && chip.clickable ? 0.46 : 0.30)
     border.width: chip.bar && chip.selected ? Style.spacing.hairline : 0
     border.color: chip.tint
 
@@ -89,8 +93,8 @@ Column {
       id: chipMouse
       anchors.fill: parent
       hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: chip.clicked()
+      cursorShape: chip.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+      onClicked: if (chip.clickable) chip.clicked()
     }
 
     PanelToolTip {
@@ -116,7 +120,7 @@ Column {
         radius: Style.cornerRadius
         border.width: modelData.today ? Style.spacing.hairline : 0
         border.color: Style.normalBorderFor(root.foreground, Commons.Color.accent)
-        color: modelData.key === root.selectedDayKey
+        color: modelData.key === root.selectedDayKey && !root.singleDay
           ? Util.alpha(root.foreground, 0.10)
           : headerMouse.containsMouse ? Style.hoverFillFor(root.foreground, Commons.Color.accent) : "transparent"
 
@@ -144,6 +148,7 @@ Column {
 
         MouseArea {
           id: headerMouse
+          visible: !root.singleDay
           anchors.fill: parent
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
@@ -183,7 +188,7 @@ Column {
         }
 
         // The all-day events the band has no room for: hovering lists them,
-        // a click selects the day so the agenda shows all of it.
+        // a click in the week selects the day so the agenda shows all of it.
         Chip {
           id: moreChip
           visible: allDayColumn.hidden > 0
@@ -262,7 +267,7 @@ Column {
           width: root.dayWidth
           height: hours.contentHeight
           radius: Style.cornerRadius
-          color: modelData.key === root.selectedDayKey ? Util.alpha(root.foreground, 0.05) : "transparent"
+          color: modelData.key === root.selectedDayKey && !root.singleDay ? Util.alpha(root.foreground, 0.05) : "transparent"
 
           MouseArea {
             anchors.fill: parent
@@ -270,7 +275,8 @@ Column {
           }
 
           Repeater {
-            model: Model.weekBlocks(dayColumn.modelData.timed, dayColumn.modelData.key)
+            model: Model.weekBlocks(dayColumn.modelData.timed, dayColumn.modelData.key,
+              root.singleDay ? Model.DAY_MAX_COLUMNS : Model.WEEK_MAX_COLUMNS)
 
             Chip {
               required property var modelData
@@ -300,18 +306,18 @@ Column {
     }
   }
 
-  // The week stepper, like the month stepper under the month grid, so the
-  // week changes with the mouse as well as with [ and ].
+  // The stepper, like the month stepper under the month grid, so the week or
+  // the day changes with the mouse as well as with [ and ].
   Item {
     width: root.width
-    height: weekText.implicitHeight + Style.space(10)
+    height: rangeText.implicitHeight + Style.space(10)
 
     Text {
-      id: weekText
+      id: rangeText
       anchors.centerIn: parent
       horizontalAlignment: Text.AlignHCenter
       textFormat: Text.PlainText
-      text: root.weekLabel.toUpperCase()
+      text: root.rangeLabel.toUpperCase()
       color: Util.alpha(root.foreground, 0.72)
       font.family: root.fontFamily
       font.pixelSize: Style.font.body
@@ -323,10 +329,10 @@ Column {
       anchors.leftMargin: -Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
       iconText: "󰅁"
-      tooltipText: Strings.tr(root.language, "nav.previousWeek")
+      tooltipText: Strings.tr(root.language, root.singleDay ? "nav.previousDay" : "nav.previousWeek")
       foreground: root.foreground
       fontFamily: root.fontFamily
-      onClicked: root.weekStepped(-1)
+      onClicked: root.stepped(-1)
     }
 
     PanelActionButton {
@@ -334,10 +340,10 @@ Column {
       anchors.rightMargin: -Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
       iconText: "󰅂"
-      tooltipText: Strings.tr(root.language, "nav.nextWeek")
+      tooltipText: Strings.tr(root.language, root.singleDay ? "nav.nextDay" : "nav.nextWeek")
       foreground: root.foreground
       fontFamily: root.fontFamily
-      onClicked: root.weekStepped(1)
+      onClicked: root.stepped(1)
     }
   }
 }

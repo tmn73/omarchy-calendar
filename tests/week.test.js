@@ -52,6 +52,18 @@ test('weekBlocks: past three columns the rest fold into one +N block', () => {
   assert.deepEqual(blocks[2], { more: 2, column: 2, columns: 3, top: 9, hours: 1 })
 })
 
+test('weekBlocks: a caller with more room can show more columns', () => {
+  const blocks = Model.weekBlocks(['a', 'b', 'c', 'd'].map((t) => item(t, 9, 10)), '2026-08-10', 6)
+  assert.deepEqual(shape(blocks), [['a', 0, 4], ['b', 1, 4], ['c', 2, 4], ['d', 3, 4]])
+})
+
+test('calendarView: month, week, day in turn, and month for anything else', () => {
+  assert.deepEqual(['month', 'week', 'day'].map(Model.nextCalendarView), ['week', 'day', 'month'])
+  assert.equal(Model.calendarView('day'), 'day')
+  assert.equal(Model.calendarView('year'), 'month')
+  assert.equal(Model.calendarView(undefined), 'month')
+})
+
 test('weekBlocks: a pile of overlapping events stays linear', () => {
   const pile = Array.from({ length: 100000 }, (_, i) => item('e' + i, 9, 10))
   const began = Date.now()

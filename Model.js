@@ -99,15 +99,28 @@ function weekStartKey(key, weekStart) {
   return addDays(key, -((weekday - normalizedWeekStart(weekStart, 1) + 7) % 7))
 }
 
+var CALENDAR_VIEWS = ["month", "week", "day"]
+
+function calendarView(value) {
+  return CALENDAR_VIEWS.indexOf(String(value)) < 0 ? "month" : String(value)
+}
+
+function nextCalendarView(value) {
+  return CALENDAR_VIEWS[(CALENDAR_VIEWS.indexOf(calendarView(value)) + 1) % CALENDAR_VIEWS.length]
+}
+
 var WEEK_MIN_BLOCK_MS = 20 * 60000
 var WEEK_MAX_COLUMNS = 3
+// A single day has the width for more events side by side.
+var DAY_MAX_COLUMNS = 6
 
 function hourOfDay(ms) {
   var d = new Date(ms)
   return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600
 }
 
-function weekBlocks(timed, dayKey) {
+function weekBlocks(timed, dayKey, maxColumns) {
+  var limit = maxColumns || WEEK_MAX_COLUMNS
   var start = dayStartMs(dayKey)
   var end = dayStartMs(addDays(dayKey, 1))
   var out = []
@@ -115,12 +128,12 @@ function weekBlocks(timed, dayKey) {
   var columnEnds = []
   var runEnd = -1
   var flush = function() {
-    var columns = Math.min(columnEnds.length, WEEK_MAX_COLUMNS)
+    var columns = Math.min(columnEnds.length, limit)
     var more = null
     for (var c = 0; c < run.length; c++) {
       var block = run[c]
       block.columns = columns
-      if (columnEnds.length <= WEEK_MAX_COLUMNS || block.column < columns - 1) {
+      if (columnEnds.length <= limit || block.column < columns - 1) {
         out.push(block)
       } else if (!more) {
         more = { more: 1, column: columns - 1, columns: columns, top: block.top, hours: block.hours }
@@ -143,8 +156,8 @@ function weekBlocks(timed, dayKey) {
     // spare column is enough. Searching every column made a pile of
     // overlapping events quadratic.
     var column = 0
-    while (column < WEEK_MAX_COLUMNS && column < columnEnds.length && columnEnds[column] > from) column++
-    columnEnds[column] = column < WEEK_MAX_COLUMNS ? to : Math.max(columnEnds[column] || 0, to)
+    while (column < limit && column < columnEnds.length && columnEnds[column] > from) column++
+    columnEnds[column] = column < limit ? to : Math.max(columnEnds[column] || 0, to)
     runEnd = run.length === 0 ? to : Math.max(runEnd, to)
     run.push({
       item: item,
@@ -1051,7 +1064,7 @@ function dayPreview(index, key, limit, nowMs) {
   return { rows: previewRows(items.slice(0, max), key, nowMs), more: Math.max(0, items.length - max) }
 }
 
-// The all-day events the week view folds into "+N": the day's all-day events
+// The all-day events the week and day views fold into "+N": the day's all-day events
 // after the first `shown`, in the order of the all-day band, as dayPreview's
 // rows. The tooltip lists only these, since the rest are on screen.
 function hiddenAllDayPreview(index, key, shown, nowMs) {
