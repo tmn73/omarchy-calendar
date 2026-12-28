@@ -62,12 +62,14 @@ Column {
     readonly property color tint: item ? item.color || Commons.Color.accent : root.foreground
     readonly property bool selected: item !== null && root.identityOf(item) === root.selectedEventKey
     readonly property bool hovered: chipMouse.containsMouse
+    // "+N" selects its day, which a single day already is.
+    readonly property bool clickable: item !== null || !root.singleDay
 
     signal clicked()
 
     radius: Style.cornerRadius
     clip: true
-    color: Util.alpha(chip.tint, chip.selected ? 0.60 : chipMouse.containsMouse ? 0.46 : 0.30)
+    color: Util.alpha(chip.tint, chip.selected ? 0.60 : chipMouse.containsMouse && chip.clickable ? 0.46 : 0.30)
     border.width: chip.bar && chip.selected ? Style.spacing.hairline : 0
     border.color: chip.tint
 
@@ -91,8 +93,8 @@ Column {
       id: chipMouse
       anchors.fill: parent
       hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: chip.clicked()
+      cursorShape: chip.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+      onClicked: if (chip.clickable) chip.clicked()
     }
 
     PanelToolTip {
@@ -146,6 +148,7 @@ Column {
 
         MouseArea {
           id: headerMouse
+          visible: !root.singleDay
           anchors.fill: parent
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
@@ -185,7 +188,7 @@ Column {
         }
 
         // The all-day events the band has no room for: hovering lists them,
-        // a click selects the day so the agenda shows all of it.
+        // a click in the week selects the day so the agenda shows all of it.
         Chip {
           id: moreChip
           visible: allDayColumn.hidden > 0

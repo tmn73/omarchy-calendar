@@ -32,8 +32,8 @@ time away for an event title would be a downgrade you pay for all day.
   column only opens when you click something
 - **A day at a glance.** Hover a day in the month grid to see its events in
   their calendar colors. The list scrolls when the day is busy. In the week
-  view, hover the all-day "+N" to see the all-day events that did not fit,
-  or click it to open the day in the agenda
+  and day views, hover the all-day "+N" to see the all-day events that did not
+  fit. In the week view, click it to open the day in the agenda
 - **Month, week or day.** The switch above the calendar, or `v`, changes the
   view. The week and the day are time grids, so free time, long events and
   overlaps show at a glance

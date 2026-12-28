@@ -1064,7 +1064,7 @@ function dayPreview(index, key, limit, nowMs) {
   return { rows: previewRows(items.slice(0, max), key, nowMs), more: Math.max(0, items.length - max) }
 }
 
-// The all-day events the week view folds into "+N": the day's all-day events
+// The all-day events the week and day views fold into "+N": the day's all-day events
 // after the first `shown`, in the order of the all-day band, as dayPreview's
 // rows. The tooltip lists only these, since the rest are on screen.
 function hiddenAllDayPreview(index, key, shown, nowMs) {

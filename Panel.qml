@@ -39,8 +39,8 @@ Panel {
   // Day and month names come from uiLocale; the order they go in is the
   // language's own.
   readonly property var datePatterns: language === "pt"
-    ? { hero: "d 'de' MMMM", long: "dddd, d 'de' MMMM", short: "ddd, d MMM", month: "MMMM 'de' yyyy" }
-    : { hero: "MMMM d", long: "dddd, MMMM d", short: "ddd, MMM d", month: "MMMM yyyy" }
+    ? { hero: "d 'de' MMMM", long: "dddd, d 'de' MMMM", day: "dddd, d 'de' MMMM 'de' yyyy", short: "ddd, d MMM", month: "MMMM 'de' yyyy" }
+    : { hero: "MMMM d", long: "dddd, MMMM d", day: "dddd, MMMM d, yyyy", short: "ddd, MMM d", month: "MMMM yyyy" }
 
   function tr(key, args) {
     return Strings.tr(root.language, key, args)
@@ -64,7 +64,7 @@ Panel {
     return root.formatPreview(key, Model.dayPreview(root.eventIndex, key, 50, root.nowMs))
   }
 
-  // The same tooltip on the week view's all-day "+N": only the all-day
+  // The same tooltip on the time grid's all-day "+N": only the all-day
   // events the band has no room for.
   function hiddenAllDayPreview(key, shown) {
     return root.formatPreview(key, Model.hiddenAllDayPreview(root.eventIndex, key, shown, root.nowMs))
@@ -232,7 +232,7 @@ Panel {
     return out
   }
   readonly property string gridLabel: {
-    if (dayView) return formatDate(Model.dateFromKey(selectedDayKey, today), "long")
+    if (dayView) return formatDate(Model.dateFromKey(selectedDayKey, today), "day")
     var middle = Model.dateFromKey(Model.addDays(weekStartKey, 3), today)
     return tr("week.label", [Model.isoWeek(middle.getFullYear(), middle.getMonth(), middle.getDate())])
       + " · " + formatDate(middle, "month")

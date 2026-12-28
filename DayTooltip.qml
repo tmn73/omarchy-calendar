@@ -5,13 +5,13 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// The month grid's tooltip for one day, and the week view's for the all-day
+// The month grid's tooltip for one day, and the time grid's for the all-day
 // events behind "+N": a heading, then the events in their calendar colors.
 // All-day events are tinted bars, timed events a dot, a start time and a
 // title. What already ended is faded, what runs now is bold. It keeps
 // PanelToolTip's frame, but PanelToolTip only shows plain text.
 // The list scrolls past eight rows, so the tooltip stays open while hovered:
-// `cardHovered` lets the day cell or the week view's "+N" keep it up when
+// `cardHovered` lets the day cell or the time grid's "+N" keep it up when
 // the mouse moves onto it.
 // It is a Popup, not a ToolTip: ToolTip turns hover off on its own frame
 // (QTBUG-63644), so it could never tell that the mouse is on it.
