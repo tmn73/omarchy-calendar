@@ -5,11 +5,14 @@ import contextlib
 import io
 import json
 import re
+import socket
 import tempfile
+import threading
 import unittest
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo
 
@@ -338,6 +341,95 @@ class TestDiscovery(unittest.TestCase):
         client = make_client(FakeServer(), accounts={"url": ACCOUNT["url"], "username": "me"})
         with self.assertRaises(CaldavError):
             client.check()
+
+
+class TestMalformedAddresses(unittest.TestCase):
+    """Each account address is refused before any connection, by the real
+    _http or before it. The printed line is what reaches the journal."""
+
+    ADDRESSES = (
+        "https://me:hunter2[@caldav.example.com/",
+        "https://me:hunter2\u2100@caldav.example.com/",
+        "https://me:hunter2@caldav.example.com/",
+        "https://me:hunter2@caldav.example.com:443/",
+        "https://me:x@hunter2/word@caldav.example.com/",
+    )
+
+    def test_a_malformed_account_is_skipped_and_its_password_stays_out_of_the_log(self):
+        server = FakeServer()
+
+        def http(method, url, headers, data):
+            return (caldav._http if "hunter2" in url else server)(method, url, headers, data)
+
+        for address in self.ADDRESSES:
+            with self.subTest(address):
+                broken = {**ACCOUNT, "url": address}
+                stdout = io.StringIO()
+                with contextlib.redirect_stdout(stdout), \
+                        mock.patch("socket.getaddrinfo", side_effect=AssertionError("asked DNS")):
+                    found = make_client(http, [broken, ACCOUNT]).calendars()
+                self.assertEqual([c["name"] for c in found], ["Home", "Work"])
+                self.assertIn("skipping", stdout.getvalue())
+                self.assertNotIn("hunter2", stdout.getvalue())
+
+                with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(CaldavError) as caught:
+                    make_client(http, [broken]).calendars()
+                self.assertNotIn("hunter2", str(caught.exception))
+
+    def test_setup_refuses_an_address_it_cannot_parse(self):
+        for address in self.ADDRESSES + ("https://[bad/",):
+            self.assertIn("malformed", caldav.url_problem(address))
+        self.assertIn("https://", caldav.url_problem("caldav.example.com"))
+        # An @ in the path is an ordinary account name.
+        self.assertEqual(caldav.url_problem("https://caldav.example.com/dav/me@example.com/"), "")
+
+    def test_a_malformed_redirect_skips_only_its_account(self):
+        server = FakeServer()
+
+        def http(method, url, headers, data):
+            if url.startswith("https://other.example.com"):
+                return 301, {"Location": "https://[bad/"}, b""
+            return server(method, url, headers, data)
+
+        other = {**ACCOUNT, "url": "https://other.example.com/"}
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            found = make_client(http, [other, ACCOUNT]).calendars()
+        self.assertEqual([c["name"] for c in found], ["Home", "Work"])
+        self.assertIn("malformed redirect", stdout.getvalue())
+
+    def test_a_malformed_href_costs_only_its_own_resource(self):
+        for href in ("https://[bad/", "https://caldav.example.com:bad/cal/",
+                     "https://me:hunter2@caldav.example.com/cal/"):
+            with self.subTest(href):
+                stdout = io.StringIO()
+                with contextlib.redirect_stdout(stdout):
+                    found = caldav.parse_multistatus(
+                        _multistatus([(href, ""), ("/ok/", "")]), ACCOUNT["url"])
+                self.assertEqual([url for url, _props in found], ["https://caldav.example.com/ok/"])
+                self.assertIn("skipping a link from https://caldav.example.com/...", stdout.getvalue())
+                self.assertNotIn("hunter2", stdout.getvalue())
+
+    def test_a_raw_space_or_accent_in_an_href_is_encoded(self):
+        body = _multistatus([("/dav/my cal/", ""), ("/dav/caf\u00e9/", ""), ("/dav/a%20b/me@x/", "")])
+        self.assertEqual(
+            [url for url, _props in caldav.parse_multistatus(body, ACCOUNT["url"])],
+            ["https://caldav.example.com/dav/my%20cal/", "https://caldav.example.com/dav/caf%C3%A9/",
+             "https://caldav.example.com/dav/a%20b/me@x/"])
+
+    def test_a_server_that_does_not_speak_http_is_a_caldav_error(self):
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            def answer():
+                connection, _address = listener.accept()
+                with connection:
+                    connection.recv(65536)
+                    connection.sendall(b"garbage\r\n\r\n")
+
+            thread = threading.Thread(target=answer, daemon=True)
+            thread.start()
+            with self.assertRaises(CaldavError):
+                caldav._http("GET", "http://127.0.0.1:%d/" % listener.getsockname()[1], {}, None)
+            thread.join(5)
 
 
 class TestEvents(unittest.TestCase):

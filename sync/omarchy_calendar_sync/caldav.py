@@ -26,9 +26,11 @@ on a machine without python-icalendar and python-recurring-ical-events.
 
 import base64
 import copy
+import http.client
 import ipaddress
 import re
 import shlex
+import string
 import subprocess
 import urllib.error
 import urllib.parse
@@ -42,7 +44,15 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from . import budget
 from .bounded import MAX_ERROR_BYTES, NO_REDIRECT_OPENER, ResponseTooLarge, read_at_most, read_body
 from .errors import EventNotFound, SyncError
-from .ics import FEED_COLORS, _load_libs, _popup_reminders, occurrence_to_event
+from .ics import (
+    FEED_COLORS,
+    MALFORMED,
+    _load_libs,
+    _popup_reminders,
+    has_userinfo,
+    occurrence_to_event,
+    redact,
+)
 from .localzone import resolve_local_timezone
 
 HTTP_TIMEOUT_SECONDS = 30
@@ -121,21 +131,35 @@ def parse_accounts(raw):
     return accounts
 
 
-def redact(url):
-    """A URL fit for a log line: scheme and host only."""
-    parts = urllib.parse.urlsplit(url)
-    return "%s://%s/..." % (parts.scheme, parts.hostname) if parts.hostname else "(no url)"
-
-
 def _origin(url):
     """(scheme, host, port) of a URL, the unit the password is given to.
-    None when the URL names no host or a bad port."""
-    parts = urllib.parse.urlsplit(url)
+    None when the URL names no host or a bad port, holds a user name or a
+    password, or cannot be parsed."""
     try:
+        if has_userinfo(url):
+            return None
+        parts = urllib.parse.urlsplit(url)
         port = parts.port or {"https": 443, "http": 80}.get(parts.scheme)
     except ValueError:
         return None
     return (parts.scheme, parts.hostname, port) if parts.hostname else None
+
+
+def _join(base_url, href):
+    """href made absolute, or blank when no request can be sent to it. A
+    raw space or accent becomes %XX, as some servers do not encode them."""
+    try:
+        url = urllib.parse.urljoin(base_url, href)
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return ""
+    if _origin(url) is None:
+        return ""
+    if url.isascii() and " " not in url:
+        return url
+    return urllib.parse.urlunsplit(parts._replace(
+        path=urllib.parse.quote(parts.path, safe=string.punctuation),
+        query=urllib.parse.quote(parts.query, safe=string.punctuation)))
 
 
 def _run_password_command(argv):
@@ -176,7 +200,11 @@ def _http(method, url, headers, data):
         return error.code, dict(error.headers or {}), read_at_most(error, MAX_ERROR_BYTES)
     except ResponseTooLarge as error:
         raise CaldavError("%s answered: %s" % (redact(url), error)) from error
-    except (urllib.error.URLError, OSError) as error:
+    except (http.client.InvalidURL, UnicodeError):
+        # The library quotes the part it refused, which can be the password
+        # of an address that has one, so its text stays out of the message.
+        raise CaldavError("cannot request %s: %s" % (redact(url), MALFORMED)) from None
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
         raise CaldavError("cannot reach %s: %s" % (redact(url), getattr(error, "reason", error))) from error
 
 
@@ -233,7 +261,11 @@ def parse_multistatus(body, base_url):
             prop = propstat.find("d:prop", NS)
             for element in list(prop) if prop is not None else []:
                 props[element.tag] = element
-        results.append((urllib.parse.urljoin(base_url, href), props))
+        url = _join(base_url, href)
+        if not url:
+            print("skipping a link from %s: %s" % (redact(base_url), MALFORMED))
+            continue
+        results.append((url, props))
     return results
 
 
@@ -250,7 +282,7 @@ def _href_in(props, prefix, name, base_url):
         # iCloud sends schedule-default-calendar-URL as bare text, not in
         # the <href> RFC 6638 puts it in.
         href = (element.text or "").strip()
-    return urllib.parse.urljoin(base_url, href) if href else ""
+    return _join(base_url, href) if href else ""
 
 
 def calendar_color(value, position):
@@ -839,6 +871,8 @@ class Caldav:
         start = url
         for _ in range(MAX_REDIRECTS + 1):
             if not _may_send_password(url, servers):
+                if url == start and _origin(url) is None:
+                    raise CaldavError("cannot request %s: %s" % (redact(url), MALFORMED))
                 if url == start:
                     raise CaldavError(
                         "%s is not an https address of the account's server, so it gets "
@@ -857,7 +891,10 @@ class Caldav:
             status, reply_headers, reply = self._http(method, url, sent, body)
             location = _header(reply_headers, "Location")
             if status in (301, 302, 303, 307, 308) and location:
-                url = urllib.parse.urljoin(url, location)
+                target = _join(url, location)
+                if not target:
+                    raise CaldavError("%s sent a malformed redirect" % redact(url))
+                url = target
                 continue
             break
         else:
@@ -899,7 +936,7 @@ class Caldav:
         """
         servers = self._servers(account)
         principal = ""
-        for start in (account["url"], urllib.parse.urljoin(account["url"], "/.well-known/caldav")):
+        for start in (account["url"], _join(account["url"], "/.well-known/caldav")):
             try:
                 found = self._propfind(account, start, ["d:current-user-principal"], 0)
             except CaldavNotFound:
@@ -1063,6 +1100,8 @@ def url_problem(url):
     this, so the setup and the sync apply the same rule."""
     if _may_send_password(url, {_origin(url)}):
         return ""
+    if "://" in url and _origin(url) is None:
+        return MALFORMED
     return "expected an https:// address, or plain http to this machine"
 
 
