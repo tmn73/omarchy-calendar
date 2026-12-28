@@ -6,6 +6,7 @@ import io
 import time
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 from omarchy_calendar_sync import cli, config, ics, normalize
@@ -412,6 +413,8 @@ class TestMalformedAddresses(unittest.TestCase):
         "https://me:hunter2@feeds.example.com/a.ics",
         "https://me:hunter2[@feeds.example.com/a.ics",
         "https://me:hunter2\u2100@feeds.example.com/a.ics",
+        "https://me:hunter2@feeds.example.com:443/a.ics",
+        "https://me:x@hunter2/word@feeds.example.com/a.ics",
         "https://feeds.example.com/private-hunter2 x/a.ics",
         "http://me:hunter2[@feeds.example.com/a.ics",
     )
@@ -424,7 +427,8 @@ class TestMalformedAddresses(unittest.TestCase):
                 source = ics.Ics([address, good],
                                  fetch=lambda url: body if url == good else ics._http_get(url))
                 stdout = io.StringIO()
-                with contextlib.redirect_stdout(stdout):
+                with contextlib.redirect_stdout(stdout), \
+                        mock.patch("socket.getaddrinfo", side_effect=AssertionError("asked DNS")):
                     found = source.calendars()
                 self.assertEqual([calendar["name"] for calendar in found], ["Good"])
                 self.assertIn("skipping", stdout.getvalue())

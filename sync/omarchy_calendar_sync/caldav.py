@@ -30,6 +30,7 @@ import http.client
 import ipaddress
 import re
 import shlex
+import string
 import subprocess
 import urllib.error
 import urllib.parse
@@ -43,7 +44,15 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from . import budget
 from .bounded import MAX_ERROR_BYTES, NO_REDIRECT_OPENER, ResponseTooLarge, read_at_most, read_body
 from .errors import EventNotFound, SyncError
-from .ics import FEED_COLORS, MALFORMED, _load_libs, _popup_reminders, occurrence_to_event
+from .ics import (
+    FEED_COLORS,
+    MALFORMED,
+    _load_libs,
+    _popup_reminders,
+    has_userinfo,
+    occurrence_to_event,
+    redact,
+)
 from .localzone import resolve_local_timezone
 
 HTTP_TIMEOUT_SECONDS = 30
@@ -122,20 +131,13 @@ def parse_accounts(raw):
     return accounts
 
 
-def redact(url):
-    """A URL fit for a log line: scheme and host only. Never raises, because
-    calendars() calls it while it handles the error of a broken account."""
-    try:
-        parts = urllib.parse.urlsplit(url)
-    except ValueError:
-        return "(malformed url)"
-    return "%s://%s/..." % (parts.scheme, parts.hostname) if parts.hostname else "(no url)"
-
-
 def _origin(url):
     """(scheme, host, port) of a URL, the unit the password is given to.
-    None when the URL names no host or a bad port, or cannot be parsed."""
+    None when the URL names no host or a bad port, holds a user name or a
+    password, or cannot be parsed."""
     try:
+        if has_userinfo(url):
+            return None
         parts = urllib.parse.urlsplit(url)
         port = parts.port or {"https": 443, "http": 80}.get(parts.scheme)
     except ValueError:
@@ -144,11 +146,20 @@ def _origin(url):
 
 
 def _join(base_url, href):
-    """href made absolute, or blank when either address cannot be parsed."""
+    """href made absolute, or blank when no request can be sent to it. A
+    raw space or accent becomes %XX, as some servers do not encode them."""
     try:
-        return urllib.parse.urljoin(base_url, href)
+        url = urllib.parse.urljoin(base_url, href)
+        parts = urllib.parse.urlsplit(url)
     except ValueError:
         return ""
+    if _origin(url) is None:
+        return ""
+    if url.isascii() and " " not in url:
+        return url
+    return urllib.parse.urlunsplit(parts._replace(
+        path=urllib.parse.quote(parts.path, safe=string.punctuation),
+        query=urllib.parse.quote(parts.query, safe=string.punctuation)))
 
 
 def _run_password_command(argv):
@@ -251,8 +262,10 @@ def parse_multistatus(body, base_url):
             for element in list(prop) if prop is not None else []:
                 props[element.tag] = element
         url = _join(base_url, href)
-        if url:
-            results.append((url, props))
+        if not url:
+            print("skipping a link from %s: %s" % (redact(base_url), MALFORMED))
+            continue
+        results.append((url, props))
     return results
 
 
@@ -858,6 +871,8 @@ class Caldav:
         start = url
         for _ in range(MAX_REDIRECTS + 1):
             if not _may_send_password(url, servers):
+                if url == start and _origin(url) is None:
+                    raise CaldavError("cannot request %s: %s" % (redact(url), MALFORMED))
                 if url == start:
                     raise CaldavError(
                         "%s is not an https address of the account's server, so it gets "
@@ -876,7 +891,10 @@ class Caldav:
             status, reply_headers, reply = self._http(method, url, sent, body)
             location = _header(reply_headers, "Location")
             if status in (301, 302, 303, 307, 308) and location:
-                url = _join(url, location)
+                target = _join(url, location)
+                if not target:
+                    raise CaldavError("%s sent a malformed redirect" % redact(url))
+                url = target
                 continue
             break
         else:
@@ -1082,6 +1100,8 @@ def url_problem(url):
     this, so the setup and the sync apply the same rule."""
     if _may_send_password(url, {_origin(url)}):
         return ""
+    if "://" in url and _origin(url) is None:
+        return MALFORMED
     return "expected an https:// address, or plain http to this machine"
 
 

@@ -155,6 +155,10 @@ def redact(url):
         return "(malformed url)"
     if not host:
         return "(no url)"
+    if "@" in parts.netloc and "@" in parts.path + parts.query + parts.fragment:
+        # "https://me:p@ss/word@host/": what parses as the host is a piece
+        # of the password.
+        return "(malformed url)"
     if ":" in host:
         host = "[%s]" % host
     return "%s://%s%s/..." % (parts.scheme, host, ":%d" % port if port else "")
@@ -171,7 +175,14 @@ SECRET_HINT = (
 )
 
 
-MALFORMED = "the address is malformed, or has a password or a space in it"
+MALFORMED = "the address is malformed, or has a user name, a password or a space in it"
+
+
+def has_userinfo(url):
+    """Whether the address holds a user name or password. urllib does not
+    sign in with it: it takes it for a part of the host name, and would send
+    it to the DNS server. A ValueError when the address cannot be parsed."""
+    return "@" in urllib.parse.urlsplit(url).netloc
 
 
 def _local_http(url):
@@ -374,16 +385,18 @@ def _http_get(url):
     if not url.startswith("https://") and not _local_http(url):
         # A ValueError, so calendars() skips only this feed.
         raise ValueError("plain http would send the secret address in clear; use https")
-    try:
-        urllib.parse.urlsplit(url)
-    except ValueError:
-        # Its text can quote the user name and password of the address.
-        raise ValueError(MALFORMED) from None
     # The address in the config is the user's own choice, so it may be on
     # this machine or a local network. After it, a hop may reach a local
     # address only when the hop before it connected to one.
     allow_local = True
     for hop in range(MAX_REDIRECTS + 1):
+        try:
+            refused = has_userinfo(url)
+        except ValueError:
+            # Its text can quote the user name and password of the address.
+            refused = True
+        if refused:
+            raise ValueError("cannot request %s: %s" % (redact(url), MALFORMED))
         outcome = {"local": _local_http(url)}
         proxied = _behind_proxy(url)
         if proxied and hop > 0:
