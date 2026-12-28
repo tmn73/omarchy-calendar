@@ -140,11 +140,24 @@ def feed_url(value):
 
 
 def redact(url):
-    """A URL safe to log. The path of a private feed is the credential."""
-    text = feed_url(url)
-    scheme, _, rest = text.partition("://")
-    host = rest.split("/", 1)[0]
-    return "%s://%s/..." % (scheme, host) if host else "(no url)"
+    """A URL safe to log. The path of a private feed is the credential.
+
+    Split rather than counted on a slash: a feed URL can carry its secret in
+    the userinfo ("https://user:pass@host/feed.ics") or in a query with no
+    path at all ("https://host?token=..."), and neither is part of the host
+    that is safe to print. The port is kept: it tells two feeds on one
+    machine apart. Never raises, because calendars() calls it while it
+    handles the error of a broken feed."""
+    try:
+        parts = urllib.parse.urlsplit(feed_url(url))
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return "(malformed url)"
+    if not host:
+        return "(no url)"
+    if ":" in host:
+        host = "[%s]" % host
+    return "%s://%s%s/..." % (parts.scheme, host, ":%d" % port if port else "")
 
 
 def feed_id(url):
@@ -158,9 +171,16 @@ SECRET_HINT = (
 )
 
 
+MALFORMED = "the address is malformed, or has a password or a space in it"
+
+
 def _local_http(url):
-    """Plain http to this machine, which never crosses the network."""
-    parts = urllib.parse.urlsplit(url)
+    """Plain http to this machine, which never crosses the network. An
+    address that cannot be parsed is not."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
     return parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1", "::1")
 
 
@@ -354,6 +374,11 @@ def _http_get(url):
     if not url.startswith("https://") and not _local_http(url):
         # A ValueError, so calendars() skips only this feed.
         raise ValueError("plain http would send the secret address in clear; use https")
+    try:
+        urllib.parse.urlsplit(url)
+    except ValueError:
+        # Its text can quote the user name and password of the address.
+        raise ValueError(MALFORMED) from None
     # The address in the config is the user's own choice, so it may be on
     # this machine or a local network. After it, a hop may reach a local
     # address only when the hop before it connected to one.
@@ -372,8 +397,10 @@ def _http_get(url):
             with opener.open(request, timeout=FETCH_TIMEOUT) as response:
                 # ResponseTooLarge is a ValueError, so calendars() skips only this feed.
                 return read_body(response)
-        except (http.client.InvalidURL, UnicodeError) as error:
-            raise ValueError("cannot request %s: %s" % (redact(url), error)) from None
+        except (http.client.InvalidURL, UnicodeError):
+            # The library quotes the part it refused, which can be the password
+            # or the secret path, so its text stays out of the message.
+            raise ValueError("cannot request %s: %s" % (redact(url), MALFORMED)) from None
         except urllib.error.HTTPError as error:
             location = error.headers.get("Location") if error.code in _REDIRECT_CODES else None
             error.close()
