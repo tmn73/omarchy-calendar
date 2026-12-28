@@ -34,6 +34,9 @@ time away for an event title would be a downgrade you pay for all day.
   their calendar colors. The list scrolls when the day is busy. In the week
   view, hover the all-day "+N" to see the all-day events that did not fit,
   or click it to open the day in the agenda
+- **Month, week or day.** The switch above the calendar, or `v`, changes the
+  view. The week and the day are time grids, so free time, long events and
+  overlaps show at a glance
 - **Your layout.** Settings › Panel picks a preset or turns each block on
   or off: year progress, the shortcut legend (a keyboard icon beside the settings button), quick add, the next up card
   and its progress bar, and the upcoming days. Standard shows them all. Minimal is one narrow
@@ -593,7 +596,8 @@ With the panel open:
 | Key | Does |
 |---|---|
 | `←` `→` / `↑` `↓` | Previous / next day, previous / next week |
-| `[` `]` | Previous / next month (`{` `}` for years) |
+| `[` `]` | Previous / next month, week or day, as the view shows (`{` `}` for years) |
+| `v` | Next view: month, week, day |
 | `t` | Today |
 | `j` `k` | Next / previous item of the selected day |
 | `Enter` | Show or hide the selected item's details |

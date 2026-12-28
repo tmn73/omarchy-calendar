@@ -18,15 +18,17 @@ Column {
   property var identityOf: function(item) { return "" }
   property real nowMs: 0
   property string timeFormat: "HH:mm"
-  property string weekLabel: ""
+  property string rangeLabel: ""
   property var hiddenAllDayPreview: function(key, shown) { return null }
 
   signal daySelected(string key)
   signal eventSelected(var item)
-  signal weekStepped(int delta)
+  signal stepped(int delta)
 
   readonly property int timeColumnWidth: Style.space(46)
-  readonly property int dayWidth: Style.space(96)
+  // One day alone takes the width of the month grid.
+  readonly property bool singleDay: days.length === 1
+  readonly property int dayWidth: Style.space(singleDay ? 380 : 96)
   readonly property int daySpacing: Style.space(2)
   readonly property int hourHeight: Style.space(38)
   readonly property int allDayRowHeight: Style.space(18)
@@ -116,7 +118,7 @@ Column {
         radius: Style.cornerRadius
         border.width: modelData.today ? Style.spacing.hairline : 0
         border.color: Style.normalBorderFor(root.foreground, Commons.Color.accent)
-        color: modelData.key === root.selectedDayKey
+        color: modelData.key === root.selectedDayKey && !root.singleDay
           ? Util.alpha(root.foreground, 0.10)
           : headerMouse.containsMouse ? Style.hoverFillFor(root.foreground, Commons.Color.accent) : "transparent"
 
@@ -262,7 +264,7 @@ Column {
           width: root.dayWidth
           height: hours.contentHeight
           radius: Style.cornerRadius
-          color: modelData.key === root.selectedDayKey ? Util.alpha(root.foreground, 0.05) : "transparent"
+          color: modelData.key === root.selectedDayKey && !root.singleDay ? Util.alpha(root.foreground, 0.05) : "transparent"
 
           MouseArea {
             anchors.fill: parent
@@ -270,7 +272,8 @@ Column {
           }
 
           Repeater {
-            model: Model.weekBlocks(dayColumn.modelData.timed, dayColumn.modelData.key)
+            model: Model.weekBlocks(dayColumn.modelData.timed, dayColumn.modelData.key,
+              root.singleDay ? Model.DAY_MAX_COLUMNS : Model.WEEK_MAX_COLUMNS)
 
             Chip {
               required property var modelData
@@ -300,18 +303,18 @@ Column {
     }
   }
 
-  // The week stepper, like the month stepper under the month grid, so the
-  // week changes with the mouse as well as with [ and ].
+  // The stepper, like the month stepper under the month grid, so the week or
+  // the day changes with the mouse as well as with [ and ].
   Item {
     width: root.width
-    height: weekText.implicitHeight + Style.space(10)
+    height: rangeText.implicitHeight + Style.space(10)
 
     Text {
-      id: weekText
+      id: rangeText
       anchors.centerIn: parent
       horizontalAlignment: Text.AlignHCenter
       textFormat: Text.PlainText
-      text: root.weekLabel.toUpperCase()
+      text: root.rangeLabel.toUpperCase()
       color: Util.alpha(root.foreground, 0.72)
       font.family: root.fontFamily
       font.pixelSize: Style.font.body
@@ -323,10 +326,10 @@ Column {
       anchors.leftMargin: -Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
       iconText: "󰅁"
-      tooltipText: Strings.tr(root.language, "nav.previousWeek")
+      tooltipText: Strings.tr(root.language, root.singleDay ? "nav.previousDay" : "nav.previousWeek")
       foreground: root.foreground
       fontFamily: root.fontFamily
-      onClicked: root.weekStepped(-1)
+      onClicked: root.stepped(-1)
     }
 
     PanelActionButton {
@@ -334,10 +337,10 @@ Column {
       anchors.rightMargin: -Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
       iconText: "󰅂"
-      tooltipText: Strings.tr(root.language, "nav.nextWeek")
+      tooltipText: Strings.tr(root.language, root.singleDay ? "nav.nextDay" : "nav.nextWeek")
       foreground: root.foreground
       fontFamily: root.fontFamily
-      onClicked: root.weekStepped(1)
+      onClicked: root.stepped(1)
     }
   }
 }

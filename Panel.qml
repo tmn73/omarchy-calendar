@@ -207,12 +207,16 @@ Panel {
   // ---- The selected day and event.
   property string selectedDayKey: todayKey
 
-  readonly property bool weekView: String(setting("calendarView", "month")) === "week"
+  readonly property string calendarView: Model.calendarView(setting("calendarView", "month"))
+  readonly property bool dayView: calendarView === "day"
+  // The week and the day are the same time grid, with seven days or one.
+  readonly property bool timeGridView: calendarView !== "month"
+  readonly property int gridStepDays: dayView ? 1 : 7
   readonly property string weekStartKey: Model.weekStartKey(selectedDayKey, weekStart)
-  readonly property var weekDays: {
+  readonly property var gridDays: {
     var out = []
-    for (var i = 0; i < 7; i++) {
-      var key = Model.addDays(weekStartKey, i)
+    for (var i = 0; i < gridStepDays; i++) {
+      var key = Model.addDays(dayView ? selectedDayKey : weekStartKey, i)
       var date = Model.dateFromKey(key, today)
       var sections = Model.sortedItems(Model.eventsForDateKey(eventIndex, key))
       out.push({
@@ -227,7 +231,8 @@ Panel {
     }
     return out
   }
-  readonly property string weekLabel: {
+  readonly property string gridLabel: {
+    if (dayView) return formatDate(Model.dateFromKey(selectedDayKey, today), "long")
     var middle = Model.dateFromKey(Model.addDays(weekStartKey, 3), today)
     return tr("week.label", [Model.isoWeek(middle.getFullYear(), middle.getMonth(), middle.getDate())])
       + " · " + formatDate(middle, "month")
@@ -619,13 +624,13 @@ Panel {
   }
 
   function handleTextKey(t) {
-    if (t === "[") root.weekView ? root.moveSelectedDay(-7) : root.moveMonth(-1)
-    else if (t === "]") root.weekView ? root.moveSelectedDay(7) : root.moveMonth(1)
-    else if (t === "v" || t === "V") root.persistSettings({ calendarView: root.weekView ? "month" : "week" })
+    if (t === "[") root.timeGridView ? root.moveSelectedDay(-root.gridStepDays) : root.moveMonth(-1)
+    else if (t === "]") root.timeGridView ? root.moveSelectedDay(root.gridStepDays) : root.moveMonth(1)
+    else if (t === "v" || t === "V") root.persistSettings({ calendarView: Model.nextCalendarView(root.calendarView) })
     else if (t === "{" || t === "}") {
       var delta = t === "{" ? -1 : 1
       var p = Model.partsOfKey(root.selectedDayKey)
-      if (root.weekView) root.selectDay(Model.keyForDate(new Date(p.year + delta, p.month, p.day)))
+      if (root.timeGridView) root.selectDay(Model.keyForDate(new Date(p.year + delta, p.month, p.day)))
       else root.moveYear(delta)
     }
     else if (t === "t" || t === "T") root.goToToday()
@@ -1063,7 +1068,7 @@ Panel {
 
             Column {
               id: leftContent
-              width: root.settingsOpen ? root.settingsWidth : root.weekView ? weekGrid.width : grid.width
+              width: root.settingsOpen ? root.settingsWidth : root.timeGridView ? weekGrid.width : grid.width
               spacing: Style.space(14)
 
               // Settings bring their own header, with the way back.
@@ -1112,33 +1117,33 @@ Panel {
                 visible: !root.settingsOpen && root.layout.showViewSwitch
                 foreground: root.contentForeground
                 fontFamily: root.contentFontFamily
-                options: [{ value: "month", label: root.tr("view.month") }, { value: "week", label: root.tr("view.week") }]
-                value: root.weekView ? "week" : "month"
+                options: Model.CALENDAR_VIEWS.map(function(view) { return { value: view, label: root.tr("view." + view) } })
+                value: root.calendarView
                 onChosen: function(value) { root.persistSettings({ calendarView: value }) }
               }
 
               WeekGrid {
                 id: weekGrid
-                visible: !root.settingsOpen && root.weekView
+                visible: !root.settingsOpen && root.timeGridView
                 foreground: root.contentForeground
                 fontFamily: root.contentFontFamily
                 language: root.language
-                days: root.weekDays
+                days: root.gridDays
                 selectedDayKey: root.selectedDayKey
                 selectedEventKey: root.selectedEventKey
                 identityOf: function(item) { return Model.eventIdentity(item) }
                 nowMs: root.nowMs
                 timeFormat: root.eventTimeFormat
-                weekLabel: root.weekLabel
+                rangeLabel: root.gridLabel
                 hiddenAllDayPreview: function(key, shown) { return root.hiddenAllDayPreview(key, shown) }
                 onDaySelected: function(key) { root.selectDay(key) }
                 onEventSelected: function(item) { root.selectEvent(item) }
-                onWeekStepped: function(delta) { root.moveSelectedDay(delta * 7) }
+                onStepped: function(delta) { root.moveSelectedDay(delta * root.gridStepDays) }
               }
 
               MonthGrid {
                 id: grid
-                visible: !root.settingsOpen && !root.weekView
+                visible: !root.settingsOpen && !root.timeGridView
                 foreground: root.contentForeground
                 fontFamily: root.contentFontFamily
                 language: root.language
