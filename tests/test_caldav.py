@@ -340,6 +340,58 @@ class TestDiscovery(unittest.TestCase):
             client.check()
 
 
+class TestMalformedAddresses(unittest.TestCase):
+    """Each account address is refused before any connection, by the real
+    _http or before it. The printed line is what reaches the journal."""
+
+    ADDRESSES = (
+        "https://me:hunter2[@caldav.example.com/",
+        "https://me:hunter2\u2100@caldav.example.com/",
+        "https://me:hunter2@caldav.example.com/",
+    )
+
+    def test_a_malformed_account_is_skipped_and_its_password_stays_out_of_the_log(self):
+        server = FakeServer()
+
+        def http(method, url, headers, data):
+            return (caldav._http if "hunter2" in url else server)(method, url, headers, data)
+
+        for address in self.ADDRESSES:
+            with self.subTest(address):
+                broken = {**ACCOUNT, "url": address}
+                stdout = io.StringIO()
+                with contextlib.redirect_stdout(stdout):
+                    found = make_client(http, [broken, ACCOUNT]).calendars()
+                self.assertEqual([c["name"] for c in found], ["Home", "Work"])
+                self.assertIn("skipping", stdout.getvalue())
+                self.assertNotIn("hunter2", stdout.getvalue())
+
+                with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(CaldavError) as caught:
+                    make_client(http, [broken]).calendars()
+                self.assertNotIn("hunter2", str(caught.exception))
+
+    def test_setup_refuses_an_address_it_cannot_parse(self):
+        self.assertIn("https://", caldav.url_problem("https://[bad/"))
+
+    def test_a_malformed_redirect_skips_only_its_account(self):
+        server = FakeServer()
+
+        def http(method, url, headers, data):
+            if url.startswith("https://other.example.com"):
+                return 301, {"Location": "https://[bad/"}, b""
+            return server(method, url, headers, data)
+
+        other = {**ACCOUNT, "url": "https://other.example.com/"}
+        with contextlib.redirect_stdout(io.StringIO()):
+            found = make_client(http, [other, ACCOUNT]).calendars()
+        self.assertEqual([c["name"] for c in found], ["Home", "Work"])
+
+    def test_a_malformed_href_costs_only_its_own_resource(self):
+        body = _multistatus([("https://[bad/", ""), ("/ok/", "")])
+        found = caldav.parse_multistatus(body, ACCOUNT["url"])
+        self.assertEqual([href for href, _props in found], ["https://caldav.example.com/ok/"])
+
+
 class TestEvents(unittest.TestCase):
     def setUp(self):
         self.server = FakeServer([(PERSONAL, "lone-1.ics", LONE), (PERSONAL, "standup-1.ics", SERIES)])

@@ -26,6 +26,7 @@ on a machine without python-icalendar and python-recurring-ical-events.
 
 import base64
 import copy
+import http.client
 import ipaddress
 import re
 import shlex
@@ -42,7 +43,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from . import budget
 from .bounded import MAX_ERROR_BYTES, NO_REDIRECT_OPENER, ResponseTooLarge, read_at_most, read_body
 from .errors import EventNotFound, SyncError
-from .ics import FEED_COLORS, _load_libs, _popup_reminders, occurrence_to_event
+from .ics import FEED_COLORS, MALFORMED, _load_libs, _popup_reminders, occurrence_to_event
 from .localzone import resolve_local_timezone
 
 HTTP_TIMEOUT_SECONDS = 30
@@ -122,20 +123,32 @@ def parse_accounts(raw):
 
 
 def redact(url):
-    """A URL fit for a log line: scheme and host only."""
-    parts = urllib.parse.urlsplit(url)
+    """A URL fit for a log line: scheme and host only. Never raises, because
+    calendars() calls it while it handles the error of a broken account."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return "(malformed url)"
     return "%s://%s/..." % (parts.scheme, parts.hostname) if parts.hostname else "(no url)"
 
 
 def _origin(url):
     """(scheme, host, port) of a URL, the unit the password is given to.
-    None when the URL names no host or a bad port."""
-    parts = urllib.parse.urlsplit(url)
+    None when the URL names no host or a bad port, or cannot be parsed."""
     try:
+        parts = urllib.parse.urlsplit(url)
         port = parts.port or {"https": 443, "http": 80}.get(parts.scheme)
     except ValueError:
         return None
     return (parts.scheme, parts.hostname, port) if parts.hostname else None
+
+
+def _join(base_url, href):
+    """href made absolute, or blank when either address cannot be parsed."""
+    try:
+        return urllib.parse.urljoin(base_url, href)
+    except ValueError:
+        return ""
 
 
 def _run_password_command(argv):
@@ -176,7 +189,11 @@ def _http(method, url, headers, data):
         return error.code, dict(error.headers or {}), read_at_most(error, MAX_ERROR_BYTES)
     except ResponseTooLarge as error:
         raise CaldavError("%s answered: %s" % (redact(url), error)) from error
-    except (urllib.error.URLError, OSError) as error:
+    except (http.client.InvalidURL, UnicodeError):
+        # The library quotes the part it refused, which can be the password
+        # of an address that has one, so its text stays out of the message.
+        raise CaldavError("cannot request %s: %s" % (redact(url), MALFORMED)) from None
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
         raise CaldavError("cannot reach %s: %s" % (redact(url), getattr(error, "reason", error))) from error
 
 
@@ -233,7 +250,9 @@ def parse_multistatus(body, base_url):
             prop = propstat.find("d:prop", NS)
             for element in list(prop) if prop is not None else []:
                 props[element.tag] = element
-        results.append((urllib.parse.urljoin(base_url, href), props))
+        url = _join(base_url, href)
+        if url:
+            results.append((url, props))
     return results
 
 
@@ -250,7 +269,7 @@ def _href_in(props, prefix, name, base_url):
         # iCloud sends schedule-default-calendar-URL as bare text, not in
         # the <href> RFC 6638 puts it in.
         href = (element.text or "").strip()
-    return urllib.parse.urljoin(base_url, href) if href else ""
+    return _join(base_url, href) if href else ""
 
 
 def calendar_color(value, position):
@@ -857,7 +876,7 @@ class Caldav:
             status, reply_headers, reply = self._http(method, url, sent, body)
             location = _header(reply_headers, "Location")
             if status in (301, 302, 303, 307, 308) and location:
-                url = urllib.parse.urljoin(url, location)
+                url = _join(url, location)
                 continue
             break
         else:
@@ -899,7 +918,7 @@ class Caldav:
         """
         servers = self._servers(account)
         principal = ""
-        for start in (account["url"], urllib.parse.urljoin(account["url"], "/.well-known/caldav")):
+        for start in (account["url"], _join(account["url"], "/.well-known/caldav")):
             try:
                 found = self._propfind(account, start, ["d:current-user-principal"], 0)
             except CaldavNotFound:
