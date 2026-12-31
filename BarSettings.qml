@@ -2,6 +2,8 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+// Qualified: qs.Ui has a KeyCap of its own that would win over ours.
+import "." as Local
 
 import "Model.js" as Model
 import "Strings.js" as Strings
@@ -278,7 +280,7 @@ Column {
     width: parent.width
     spacing: Style.space(8)
 
-    KeyCap {
+    Local.KeyCap {
       id: formatKey
       visible: root.formatButton !== ""
       foreground: root.foreground

@@ -2,6 +2,8 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+// Qualified: qs.Ui has a KeyCap of its own that would win over ours.
+import "." as Local
 
 import "QuickAddParser.js" as QuickAddParser
 import "Strings.js" as Strings
@@ -170,7 +172,7 @@ Rectangle {
       }
 
       // Drawn as a key, like the "n" beside it, so the two line up.
-      KeyCap {
+      Local.KeyCap {
         id: helpButton
         anchors.right: keyHint.left
         anchors.rightMargin: Style.space(4)
@@ -193,7 +195,7 @@ Rectangle {
         }
       }
 
-      KeyCap {
+      Local.KeyCap {
         id: keyHint
         visible: !field.activeFocus
         anchors.right: parent.right
