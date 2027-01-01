@@ -701,6 +701,296 @@ function calendarEventCounts(doc) {
   return counts
 }
 
+// ---- Calendar colours. A stored colour is "theme:<key>" or "#rrggbb".
+
+var THEME_COLOR_PRESETS = [
+  { key: "accent", labelKey: "color.preset.accent" },
+  { key: "red", labelKey: "color.preset.red" },
+  { key: "orange", labelKey: "color.preset.orange" },
+  { key: "yellow", labelKey: "color.preset.yellow" },
+  { key: "green", labelKey: "color.preset.green" },
+  { key: "cyan", labelKey: "color.preset.cyan" },
+  { key: "blue", labelKey: "color.preset.blue" },
+  { key: "magenta", labelKey: "color.preset.magenta" },
+  { key: "brown", labelKey: "color.preset.brown" },
+  { key: "muted", labelKey: "color.preset.muted" }
+]
+
+function sanitizeHexInput(value) {
+  var trimmed = text(value).trim()
+  if (!trimmed) return ""
+  return "#" + trimmed.replace(/^[#\s]+/, "")
+}
+
+function normalizeHexColor(value, allowShort) {
+  var raw = text(value).trim().replace(/^#/, "")
+  if (/^[0-9a-fA-F]{6}$/.test(raw)) return "#" + raw.toLowerCase()
+  if (allowShort !== false && /^[0-9a-fA-F]{3}$/.test(raw)) {
+    var lo = raw.toLowerCase()
+    return "#" + lo.charAt(0) + lo.charAt(0) + lo.charAt(1) + lo.charAt(1) + lo.charAt(2) + lo.charAt(2)
+  }
+  return ""
+}
+
+function isThemeColorKey(key) {
+  var k = text(key)
+  for (var i = 0; i < THEME_COLOR_PRESETS.length; i++)
+    if (THEME_COLOR_PRESETS[i].key === k) return true
+  return false
+}
+
+function normalizeCalendarColorSpec(value) {
+  var trimmed = text(value).trim()
+  if (trimmed.toLowerCase().indexOf("theme:") === 0) {
+    var key = trimmed.substring(6).toLowerCase()
+    return isThemeColorKey(key) ? "theme:" + key : ""
+  }
+  return normalizeHexColor(trimmed, true)
+}
+
+function calendarColorMap(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {}
+  var out = {}
+  var keys = Object.keys(raw)
+  for (var i = 0; i < keys.length; i++) {
+    var id = calendarIdentity(keys[i])
+    var spec = normalizeCalendarColorSpec(raw[keys[i]])
+    if (id && spec) out[id] = spec
+  }
+  return out
+}
+
+function sameColorMap(a, b) {
+  var first = a && typeof a === "object" && !Array.isArray(a) ? a : {}
+  var second = b && typeof b === "object" && !Array.isArray(b) ? b : {}
+  var keysA = Object.keys(first)
+  var keysB = Object.keys(second)
+  if (keysA.length !== keysB.length) return false
+  for (var i = 0; i < keysA.length; i++) {
+    var k = keysA[i]
+    if (!Object.prototype.hasOwnProperty.call(second, k)) return false
+    if (String(first[k]) !== String(second[k])) return false
+  }
+  return true
+}
+
+function setCalendarColor(map, calendarId, spec) {
+  var next = calendarColorMap(map)
+  var id = calendarIdentity(calendarId)
+  var normalized = normalizeCalendarColorSpec(spec)
+  if (!id) return next
+  if (normalized) next[id] = normalized
+  else delete next[id]
+  return next
+}
+
+function parseThemeColorsToml(raw) {
+  var out = {}
+  var lines = text(raw).split(/\r?\n/)
+  var pattern = /^\s*([A-Za-z0-9_-]+)\s*=\s*(?:"(#[0-9A-Fa-f]{6})"|'(#[0-9A-Fa-f]{6})'|(#[0-9A-Fa-f]{6}))(?:\s*(?:#.*)?$)/
+  for (var i = 0; i < lines.length; i++) {
+    var match = lines[i].match(pattern)
+    if (!match) continue
+    var value = match[2] || match[3] || match[4]
+    out[match[1].toLowerCase()] = value.toLowerCase()
+  }
+  return out
+}
+
+function mixHexColors(hexA, hexB, t) {
+  var a = normalizeHexColor(hexA, true)
+  var b = normalizeHexColor(hexB, true)
+  if (!a && !b) return "#808080"
+  if (!a) return b
+  if (!b) return a
+  var amount = Number(t)
+  if (!isFinite(amount)) amount = 0.5
+  amount = Math.max(0, Math.min(1, amount))
+  var r = Math.round(parseInt(a.substr(1, 2), 16) * (1 - amount) + parseInt(b.substr(1, 2), 16) * amount)
+  var g = Math.round(parseInt(a.substr(3, 2), 16) * (1 - amount) + parseInt(b.substr(3, 2), 16) * amount)
+  var bl = Math.round(parseInt(a.substr(5, 2), 16) * (1 - amount) + parseInt(b.substr(5, 2), 16) * amount)
+  var hexByte = function(n) {
+    var clamped = Math.max(0, Math.min(255, n))
+    return (clamped < 16 ? "0" : "") + clamped.toString(16)
+  }
+  return "#" + hexByte(r) + hexByte(g) + hexByte(bl)
+}
+
+function themeColorPalette(rawOrMap, fallbacks) {
+  var m = typeof rawOrMap === "string"
+    ? parseThemeColorsToml(rawOrMap)
+    : (rawOrMap && typeof rawOrMap === "object" && !Array.isArray(rawOrMap) ? rawOrMap : {})
+  var fb = fallbacks && typeof fallbacks === "object" ? fallbacks : {}
+
+  var red = normalizeHexColor(m.red || m.color1 || fb.urgent || "#ea6962", true) || "#ea6962"
+  var yellow = normalizeHexColor(m.yellow || m.color3 || fb.warning || "#d8a657", true) || "#d8a657"
+  var green = normalizeHexColor(m.green || m.color2 || "#a9b665", true) || "#a9b665"
+  var cyan = normalizeHexColor(m.cyan || m.color6 || "#89b482", true) || "#89b482"
+  var blue = normalizeHexColor(m.blue || m.color4 || fb.accent || "#7daea3", true) || "#7daea3"
+  var magenta = normalizeHexColor(m.magenta || m.color5 || "#d3869b", true) || "#d3869b"
+  var accent = normalizeHexColor(m.accent || fb.accent || blue, true) || blue
+  var muted = normalizeHexColor(m.muted || m.color8 || fb.muted || "#928374", true) || "#928374"
+  var orange = normalizeHexColor(m.orange || mixHexColors(red, yellow, 0.5), true) || mixHexColors(red, yellow, 0.5)
+  var brown = normalizeHexColor(m.brown || mixHexColors(orange, muted, 0.45), true) || mixHexColors(orange, muted, 0.45)
+
+  return {
+    accent: accent,
+    red: red,
+    orange: orange,
+    yellow: yellow,
+    green: green,
+    cyan: cyan,
+    blue: blue,
+    magenta: magenta,
+    brown: brown,
+    muted: muted
+  }
+}
+
+function resolveCalendarColor(spec, themePalette, fallbackHex) {
+  var normalized = normalizeCalendarColorSpec(spec)
+  var fb = normalizeHexColor(fallbackHex, true)
+  if (normalized.indexOf("theme:") === 0) {
+    var key = normalized.substring(6)
+    var resolved = themePalette && themePalette[key] ? normalizeHexColor(themePalette[key], true) : ""
+    if (resolved) return resolved
+    var accent = themePalette && themePalette.accent ? normalizeHexColor(themePalette.accent, true) : ""
+    return accent || fb || ""
+  }
+  if (normalized) return normalized
+  return fb || ""
+}
+
+function applyCalendarColors(doc, colorMap, themePalette) {
+  if (!doc) return doc
+  var map = calendarColorMap(colorMap)
+  if (Object.keys(map).length === 0) return doc
+
+  var events = Array.isArray(doc.events) ? doc.events : []
+  var eventsChanged = false
+  var nextEvents = new Array(events.length)
+  for (var i = 0; i < events.length; i++) {
+    var event = events[i]
+    if (!event) {
+      nextEvents[i] = event
+      continue
+    }
+    var spec = map[calendarIdentity(event.calendarId)]
+    var resolved = spec ? resolveCalendarColor(spec, themePalette, event.color) : ""
+    if (resolved && resolved !== event.color) {
+      var copy = {}
+      for (var field in event) copy[field] = event[field]
+      copy.color = resolved
+      nextEvents[i] = copy
+      eventsChanged = true
+    } else {
+      nextEvents[i] = event
+    }
+  }
+
+  var nextWritable = doc.writableCalendars
+  var writableChanged = false
+  if (Array.isArray(doc.writableCalendars)) {
+    nextWritable = new Array(doc.writableCalendars.length)
+    for (var w = 0; w < doc.writableCalendars.length; w++) {
+      var cal = doc.writableCalendars[w]
+      if (!cal) {
+        nextWritable[w] = cal
+        continue
+      }
+      var calSpec = map[calendarIdentity(cal.id)]
+      var calResolved = calSpec ? resolveCalendarColor(calSpec, themePalette, cal.color) : ""
+      if (calResolved && calResolved !== cal.color) {
+        var calCopy = {}
+        for (var calField in cal) calCopy[calField] = cal[calField]
+        calCopy.color = calResolved
+        nextWritable[w] = calCopy
+        writableChanged = true
+      } else {
+        nextWritable[w] = cal
+      }
+    }
+  }
+
+  if (!eventsChanged && !writableChanged) return doc
+  var out = {}
+  for (var docField in doc) out[docField] = doc[docField]
+  if (eventsChanged) out.events = nextEvents
+  if (writableChanged) out.writableCalendars = nextWritable
+  return out
+}
+
+function calendarsWithColors(rawDoc, colorMap, themePalette) {
+  var map = calendarColorMap(colorMap)
+  var base = calendarsInDocument(rawDoc)
+  var out = new Array(base.length)
+  for (var i = 0; i < base.length; i++) {
+    var c = base[i]
+    var spec = map[calendarIdentity(c.id)] || ""
+    out[i] = {
+      id: c.id,
+      name: c.name,
+      defaultColor: c.color,
+      colorSpec: spec,
+      color: resolveCalendarColor(spec, themePalette, c.color) || c.color
+    }
+  }
+  return out
+}
+
+function hexToHsv(hex) {
+  var normalized = normalizeHexColor(hex, true)
+  if (!normalized) return { h: 0, s: 0, v: 0.5 }
+  var r = parseInt(normalized.substr(1, 2), 16) / 255
+  var g = parseInt(normalized.substr(3, 2), 16) / 255
+  var b = parseInt(normalized.substr(5, 2), 16) / 255
+  var max = Math.max(r, g, b)
+  var min = Math.min(r, g, b)
+  var d = max - min
+  var h = 0
+  if (d > 0) {
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6
+    else if (max === g) h = ((b - r) / d + 2) / 6
+    else h = ((r - g) / d + 4) / 6
+  }
+  if (h >= 1 || h < 0) h = 0
+  var s = max === 0 ? 0 : d / max
+  return { h: h, s: s, v: max }
+}
+
+function hsvToHex(h, s, v) {
+  var hh = Number(h)
+  if (!isFinite(hh)) hh = 0
+  hh = ((hh % 1) + 1) % 1
+  if (hh === 1) hh = 0
+  var ss = Number(s)
+  if (!isFinite(ss)) ss = 0
+  ss = Math.max(0, Math.min(1, ss))
+  var vv = Number(v)
+  if (!isFinite(vv)) vv = 0
+  vv = Math.max(0, Math.min(1, vv))
+
+  var i = Math.floor(hh * 6)
+  var f = hh * 6 - i
+  var p = vv * (1 - ss)
+  var q = vv * (1 - f * ss)
+  var t = vv * (1 - (1 - f) * ss)
+  var r = 0, g = 0, b = 0
+  switch (i % 6) {
+    case 0: r = vv; g = t; b = p; break
+    case 1: r = q; g = vv; b = p; break
+    case 2: r = p; g = vv; b = t; break
+    case 3: r = p; g = q; b = vv; break
+    case 4: r = t; g = p; b = vv; break
+    case 5: r = vv; g = p; b = q; break
+  }
+  var toByte = function(x) {
+    var n = Math.max(0, Math.min(255, Math.round(x * 255)))
+    return (n < 16 ? "0" : "") + n.toString(16)
+  }
+  return "#" + toByte(r) + toByte(g) + toByte(b)
+}
+
 // An account-qualified Google ID is a route to the same physical calendar.
 function calendarIdentity(calendarId) {
   return text(calendarId).replace(/^gws:[^:]+%40[^:]+:/, "")

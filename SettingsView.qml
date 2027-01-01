@@ -45,6 +45,7 @@ Item {
   property var hiddenCalendars: []
   property var quietCalendars: []
   property var calendarCounts: ({})
+  property var themePalette: ({})
   property bool showWorkingLocation: false
   property bool hideDeclined: false
 
@@ -72,6 +73,8 @@ Item {
   signal editingFinished()
   signal calendarToggled(string calendarId)
   signal quietToggled(string calendarId)
+  signal calendarColorPicked(string calendarId, string spec, bool commit)
+  signal calendarColorReset(string calendarId)
   signal workingLocationToggled()
   signal hideDeclinedToggled()
   signal weekStartToggled()
@@ -80,6 +83,7 @@ Item {
   signal writeSetupCopyRequested()
 
   readonly property color faint: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.50)
+  readonly property bool popoverOpen: colorPicker.opened
   readonly property int visibleCalendars: calendars.filter(function(calendar) {
     return hiddenCalendars.indexOf(String(calendar.id)) === -1
   }).length
@@ -94,10 +98,47 @@ Item {
     return Strings.tr(root.language, key, args)
   }
 
+  function closePopover() {
+    if (colorPicker.opened) {
+      colorPicker.close()
+      return true
+    }
+    return false
+  }
+
   implicitHeight: Style.space(500)
 
   // A new section starts at its top.
-  onSectionChanged: content.contentY = 0
+  onSectionChanged: {
+    content.contentY = 0
+    colorPicker.close()
+  }
+
+  onVisibleChanged: if (!visible) colorPicker.close()
+
+  onCalendarsChanged: {
+    if (!colorPicker.opened) return
+    var found = false
+    for (var i = 0; i < root.calendars.length; i++) {
+      var cal = root.calendars[i]
+      if (String(cal.id) !== colorPicker.calendarId) continue
+      found = true
+      var nextDefault = cal.defaultColor || ""
+      var defaultChanged = colorPicker.defaultColor !== nextDefault
+      colorPicker.defaultColor = nextDefault
+      if (!colorPicker.dragging && !colorPicker.dirty && !colorPicker.hexFocused) {
+        var nextSpec = String(cal.colorSpec || "")
+        if (colorPicker.colorSpec !== nextSpec) {
+          colorPicker.colorSpec = nextSpec
+          colorPicker.syncFromHex(cal.color || nextDefault || colorPicker.presetHex("accent"))
+        } else if (defaultChanged && nextSpec === "") {
+          colorPicker.syncFromHex(cal.color || nextDefault)
+        }
+      }
+      break
+    }
+    if (!found) colorPicker.close()
+  }
 
   Item {
     id: header
@@ -275,8 +316,17 @@ Item {
         counts: root.calendarCounts
         showWorkingLocation: root.showWorkingLocation
         hideDeclined: root.hideDeclined
+        activeColorCalendarId: colorPicker.opened ? colorPicker.calendarId : ""
         onCalendarToggled: function(calendarId) { root.calendarToggled(calendarId) }
         onQuietToggled: function(calendarId) { root.quietToggled(calendarId) }
+        onColorPickerRequested: function(calendar, anchorItem) {
+          if (colorPicker.opened && colorPicker.calendarId === String(calendar.id)) {
+            colorPicker.close()
+            return
+          }
+          var pos = anchorItem.mapToItem(root, 0, 0)
+          colorPicker.openFor(calendar, pos.x, pos.y, anchorItem.width, anchorItem.height)
+        }
         onWorkingLocationToggled: root.workingLocationToggled()
         onHideDeclinedToggled: root.hideDeclinedToggled()
       }
@@ -314,5 +364,16 @@ Item {
     anchors.fill: content
     flickable: content
     foreground: root.foreground
+  }
+
+  CalendarColorPicker {
+    id: colorPicker
+    foreground: root.foreground
+    fontFamily: root.fontFamily
+    language: root.language
+    themePalette: root.themePalette
+    onColorPicked: function(calendarId, spec, commit) { root.calendarColorPicked(calendarId, spec, commit) }
+    onColorReset: function(calendarId) { root.calendarColorReset(calendarId) }
+    onEditingFinished: root.editingFinished()
   }
 }
