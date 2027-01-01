@@ -535,6 +535,15 @@ function adoptedCustomFormat(current, custom, alt, presets, configuredList) {
   return presetClockFormat(current, presets) === "" ? text(current) : ""
 }
 
+// What to store when the user switches from `current` to `next`, by a click on
+// the bar or in Settings. `custom` is there only when it changes.
+function selectClockFormatValues(next, current, custom, alt, presets, configuredList) {
+  var values = { format: next }
+  var kept = adoptedCustomFormat(current, custom, alt, presets, configuredList)
+  if (kept !== text(custom)) values.custom = kept
+  return values
+}
+
 // True when a Qt date format prints seconds. Text in single quotes is literal
 // and does not count: 'hrs' has an "s" but shows no seconds.
 function clockNeedsSeconds(format) {

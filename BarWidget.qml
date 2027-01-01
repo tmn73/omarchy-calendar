@@ -118,10 +118,9 @@ BarWidget {
 
     var entry = { id: root.moduleName }
     for (var key in root.settings) if (key !== "id") entry[key] = root.settings[key]
-    entry[vertical ? "verticalFormat" : "format"] = next
-    // A hand-written format would leave the ring with this click: keep it.
-    var custom = Model.adoptedCustomFormat(current, customFormat, configuredAltFormat, Model.clockFormats(vertical), configuredFormats)
-    if (custom !== customFormat) entry[vertical ? "customVerticalFormat" : "customFormat"] = custom
+    var values = Model.selectClockFormatValues(next, current, customFormat, configuredAltFormat, Model.clockFormats(vertical), configuredFormats)
+    entry[vertical ? "verticalFormat" : "format"] = values.format
+    if ("custom" in values) entry[vertical ? "customVerticalFormat" : "customFormat"] = values.custom
 
     // Applied locally first so the label changes on the click itself; the
     // shell.json write comes back through the bar as the same value.

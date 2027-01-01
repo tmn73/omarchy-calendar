@@ -754,9 +754,25 @@ test('adoptedCustomFormat and defaultClockFormat handle dirty and invalid config
   assert.equal(Model.adoptedCustomFormat('ddd\nHH\nmm', '', vAlt, VERTICAL, {}), 'ddd\nHH\nmm')
 })
 
+test('selectClockFormatValues keeps a hand-written format when the user picks another one', () => {
+  const alt = Model.defaultAltClockFormat(false)
+  const mine = 'ddd d MMM HH:mm:ss'
+  const values = Model.selectClockFormatValues('HH:mm', mine, '', alt, PRESETS, [])
+  assert.deepEqual(values, { format: 'HH:mm', custom: mine })
+  assert.ok(Model.clockFormatRing(values.format, alt, PRESETS, values.custom, []).includes(mine))
+})
+
+test('selectClockFormatValues stores only the format when there is nothing to keep', () => {
+  const alt = Model.defaultAltClockFormat(false)
+  assert.deepEqual(Model.selectClockFormatValues('HH:mm', 'dddd HH:mm', '', alt, PRESETS, []), { format: 'HH:mm' })
+  assert.deepEqual(Model.selectClockFormatValues('HH:mm', 'HH:mm:ss', 'HH:mm:ss', alt, PRESETS, []), { format: 'HH:mm' })
+  assert.deepEqual(Model.selectClockFormatValues('HH:mm', 'HH:mm:ss', '', alt, PRESETS, ['HH:mm', 'dddd HH:mm']), { format: 'HH:mm' })
+})
+
 test('dynamic clock format text sinks stay PlainText in QML files', () => {
   const root = path.join(__dirname, '..')
   const barSettings = fs.readFileSync(path.join(root, 'BarSettings.qml'), 'utf8')
+  const formatList = fs.readFileSync(path.join(root, 'ClockFormatList.qml'), 'utf8')
   const barWidget = fs.readFileSync(path.join(root, 'BarWidget.qml'), 'utf8')
 
   // Return the exact `{ ... }` block for the first match of openPattern, so
@@ -812,17 +828,17 @@ test('dynamic clock format text sinks stay PlainText in QML files', () => {
   assert.match(sampleFormats, /textFormat:\s*Text\.PlainText/)
   assert.match(sampleFormats, /root\.render\(format\)/)
 
-  const chipLine = qmlBlock(barSettings, /Text\s*\{\s*id:\s*chipLine\b/)
+  const chipLine = qmlBlock(formatList, /Text\s*\{\s*id:\s*chipLine\b/)
   assert.match(chipLine, /textFormat:\s*Text\.PlainText/)
   assert.match(chipLine, /text:\s*root\.render\(chip\.formatValue\)/)
 
-  const chipLines = qmlBlock(barSettings, /Repeater\s*\{\s*model:\s*root\.vertical\s*\?\s*root\.render\(chip\.formatValue\)\.split\("\\n"\)\s*:\s*\[\]/)
+  const chipLines = qmlBlock(formatList, /Repeater\s*\{\s*model:\s*root\.vertical\s*\?\s*root\.render\(chip\.formatValue\)\.split\("\\n"\)\s*:\s*\[\]/)
   assert.match(qmlBlock(chipLines, /Text\s*\{/), /textFormat:\s*Text\.PlainText/)
 
-  const dragGhostText = qmlBlock(barSettings, /Text\s*\{(?=[^{}]*text:\s*root\.dragFrom\s*>=\s*0\s*\?\s*root\.render\(root\.dragFormat\)\s*:\s*"")/s)
+  const dragGhostText = qmlBlock(formatList, /Text\s*\{(?=[^{}]*text:\s*root\.dragFrom\s*>=\s*0\s*\?\s*root\.render\(root\.dragFormat\)\s*:\s*"")/s)
   assert.match(dragGhostText, /textFormat:\s*Text\.PlainText/)
 
-  const dragGhostLines = qmlBlock(barSettings, /Repeater\s*\{\s*model:\s*root\.vertical\s*&&\s*root\.dragFrom\s*>=\s*0\s*\?\s*root\.render\(root\.dragFormat\)\.split\("\\n"\)\s*:\s*\[\]/)
+  const dragGhostLines = qmlBlock(formatList, /Repeater\s*\{\s*model:\s*root\.vertical\s*&&\s*root\.dragFrom\s*>=\s*0\s*\?\s*root\.render\(root\.dragFormat\)\.split\("\\n"\)\s*:\s*\[\]/)
   assert.match(qmlBlock(dragGhostLines, /Text\s*\{/), /textFormat:\s*Text\.PlainText/)
 
   const barText = qmlBlock(barWidget, /component\s+BarText:\s*Text\s*\{/)

@@ -662,7 +662,8 @@ such as `HH:mm` or `h:mm AP`.
 Clock formats live in `formats` in the widget's `shell.json` entry, or
 `verticalFormats` on a vertical bar. Edit the list in Settings › Bar or by hand;
 when it has entries, the format button goes through only that list, in order
-(an empty list falls back to the built-in formats).
+(an empty list falls back to the built-in formats). Until there is a list, a
+`format` written by hand stays among the choices when you switch to another one.
 
 Hiding a calendar is instant and does not change what the sync fetches, so
 bringing one back does not wait for the next run.
