@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
-// Qualified: qs.Ui has a KeyCap of its own that would win over ours.
+// Qualified: a qs.Ui component of the same name would win over ours.
 import "." as Local
 
 import "Model.js" as Model
@@ -35,6 +35,7 @@ Column {
   // The bar's current format and the user's own one ("" when unset), both
   // for the bar's orientation: a vertical bar keeps a pair of its own.
   property bool vertical: false
+  property var clockFormats: []
   property string clockFormat: ""
   property string clockAltFormat: ""
   property string customFormat: ""
@@ -53,9 +54,14 @@ Column {
   // vertical one.
   readonly property Item field: vertical ? stackField : lineField
   readonly property string typed: Model.cleanClockFormat(field.text)
-  readonly property string typedPreset: Model.presetClockFormat(typed, presets)
+  readonly property bool typedInRing: root.typed !== "" && Model.presetClockFormat(root.typed, root.ring) !== ""
+  readonly property bool canAdd: root.typed !== "" && !root.typedInRing
+  readonly property bool canResetFormats: clockFormats.length > 0
+    || Model.cleanClockFormat(customFormat) !== ""
+    || Model.presetClockFormat(clockFormat, presets) === ""
+    || Model.presetClockFormat(clockAltFormat, presets) === ""
   // The formats the format button walks, as the bar builds its own list.
-  readonly property var ring: Model.clockFormatRing(clockFormat, clockAltFormat, presets, customFormat)
+  readonly property var ring: Model.clockFormatRing(clockFormat, clockAltFormat, presets, customFormat, clockFormats)
   // The preview counts down from 5 minutes, or less with a shorter lead.
   readonly property int previewMinutes: Math.min(5, leadMinutes)
   // What the progress choice adds after "Now", for a sample event with
@@ -93,36 +99,52 @@ Column {
     return Qt.locale(Strings.localeName(root.language)).toString(d, String(format).replace(/ww/g, week))
   }
 
-  // The field has no binding to customFormat: a save trims what was typed,
-  // and a binding would write that back under the user's fingers. It is
-  // seeded instead, whenever it does not have focus.
-  function seedField() {
-    root.field.text = root.customFormat
+  // Switching orientation clears the draft.
+  onVerticalChanged: {
+    lineField.text = ""
+    stackField.text = ""
   }
 
-  onVisibleChanged: if (visible) seedField()
-  onVerticalChanged: seedField()
-  onCustomFormatChanged: if (!root.field.activeFocus) seedField()
-  Component.onCompleted: seedField()
-
-  function commitFormat() {
-    saveTimer.stop()
-    if (root.typed !== root.customFormat || root.typedPreset !== "") {
-      var values = Model.customClockFormatValues(root.typed, root.customFormat, root.clockFormat, root.presets,
-        Model.defaultClockFormat(root.vertical))
-      var stored = {}
-      stored[root.vertical ? "customVerticalFormat" : "customFormat"] = values.custom
-      stored[root.vertical ? "verticalFormat" : "format"] = values.format
-      root.picked(stored)
-    }
-    if (!root.field.activeFocus) seedField()
+  function storeClockFormats(values) {
+    if (!values) return
+    var stored = {}
+    stored[root.vertical ? "verticalFormats" : "formats"] = values.formats
+    stored[root.vertical ? "customVerticalFormat" : "customFormat"] = values.custom
+    if ("alt" in values) stored[root.vertical ? "verticalFormatAlt" : "formatAlt"] = values.alt
+    stored[root.vertical ? "verticalFormat" : "format"] = values.format
+    root.picked(stored)
   }
 
-  // Saved a moment after the last key, like every other setting here.
-  Timer {
-    id: saveTimer
-    interval: 600
-    onTriggered: root.commitFormat()
+  function addFormat() {
+    var values = Model.addClockFormatValues(root.typed, root.ring)
+    if (!values) return
+    storeClockFormats(values)
+    root.field.text = ""
+  }
+
+  function removeFormat(format) {
+    var values = Model.removeClockFormatValues(format, root.ring, root.clockFormat)
+    if (!values) return
+    storeClockFormats(values)
+  }
+
+  function moveFormat(fromIndex, toIndex) {
+    var values = Model.moveClockFormatValues(root.ring, fromIndex, toIndex, root.clockFormat)
+    if (!values) return
+    storeClockFormats(values)
+  }
+
+  function selectFormat(format) {
+    if (format === "" || format === root.clockFormat) return
+    var values = Model.selectClockFormatValues(format, root.clockFormat, root.customFormat, root.clockAltFormat, root.presets, root.clockFormats)
+    var stored = {}
+    stored[root.vertical ? "verticalFormat" : "format"] = values.format
+    if ("custom" in values) stored[root.vertical ? "customVerticalFormat" : "customFormat"] = values.custom
+    root.picked(stored)
+  }
+
+  function resetFormats() {
+    storeClockFormats(Model.resetClockFormatsValues(root.clockFormat, root.presets, Model.defaultClockFormat(root.vertical)))
   }
 
   spacing: Style.space(8)
@@ -142,12 +164,12 @@ Column {
     wrapMode: Text.WordWrap
   }
 
-  // Saved as you type, like every other setting here.
   Row {
     width: parent.width
     spacing: Style.space(10)
 
-    // Enter and Escape give the keys back to the panel.
+    // Enter adds a valid format, or with an empty field gives the keys back
+    // to the panel; Escape always does.
     TextField {
       id: lineField
       visible: !root.vertical
@@ -156,19 +178,33 @@ Column {
       placeholderText: "dddd d MMM HH:mm"
       foreground: root.foreground
       font.family: root.fontFamily
-      onTextEdited: saveTimer.restart()
-      onEditingFinished: root.commitFormat()
       Keys.onPressed: function(event) {
-        if (event.key === Qt.Key_Escape || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+        if (event.key === Qt.Key_Escape) {
           root.editingFinished()
+          event.accepted = true
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+          if (root.canAdd) root.addFormat()
+          else if (root.typed === "") root.editingFinished()
           event.accepted = true
         }
       }
     }
 
+    SecondaryButton {
+      id: addLineButton
+      visible: !root.vertical
+      anchors.verticalCenter: parent.verticalCenter
+      foreground: root.foreground
+      fontFamily: root.fontFamily
+      text: root.tr("settings.clockFormatAdd")
+      enabled: root.canAdd
+      opacity: root.canAdd ? 1 : 0.45
+      onClicked: root.addFormat()
+    }
+
     Text {
       visible: !root.vertical && root.typed !== ""
-      width: parent.width - lineField.width - parent.spacing
+      width: Math.max(0, parent.width - lineField.width - addLineButton.width - parent.spacing * 2)
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: "→ " + root.render(root.typed)
@@ -179,8 +215,10 @@ Column {
       elide: Text.ElideRight
     }
 
-    // Several lines, so Enter starts a new one. Escape gives the keys back.
+    // Several lines, so Enter starts a new one. Ctrl+Enter adds the format;
+    // Escape gives the keys back.
     BorderSurface {
+      id: stackFieldBox
       visible: root.vertical
       width: Math.round(parent.width * 0.45)
       height: Math.max(Style.space(80), stackField.contentHeight + Style.space(12))
@@ -197,9 +235,16 @@ Column {
         selectionColor: Style.selectionFillFor(root.foreground, Commons.Color.accent)
         font.family: root.fontFamily
         font.pixelSize: Style.font.body
-        onTextChanged: if (activeFocus) saveTimer.restart()
-        onEditingFinished: root.commitFormat()
-        Keys.onEscapePressed: function(event) { root.editingFinished(); event.accepted = true }
+        Keys.onPressed: function(event) {
+          if (event.key === Qt.Key_Escape) {
+            root.editingFinished()
+            event.accepted = true
+          } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+              && (event.modifiers & Qt.ControlModifier)) {
+            if (root.canAdd) root.addFormat()
+            event.accepted = true
+          }
+        }
 
         Text {
           visible: stackField.text === "" && !stackField.activeFocus
@@ -210,22 +255,38 @@ Column {
       }
     }
 
-    // Stacked as the bar draws it.
     Column {
-      visible: root.vertical && root.typed !== ""
-      spacing: Style.space(2)
+      visible: root.vertical
+      width: Math.max(0, parent.width - stackFieldBox.width - parent.spacing)
+      spacing: Style.space(8)
 
-      Repeater {
-        model: root.vertical ? root.render(root.typed).split("\n") : []
+      SecondaryButton {
+        id: addStackButton
+        foreground: root.foreground
+        fontFamily: root.fontFamily
+        text: root.tr("settings.clockFormatAdd")
+        enabled: root.canAdd
+        opacity: root.canAdd ? 1 : 0.45
+        onClicked: root.addFormat()
+      }
 
-        Text {
-          required property var modelData
-          textFormat: Text.PlainText
-          text: modelData
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.bodySmall
-          font.bold: true
+      // Stacked as the bar draws it.
+      Column {
+        visible: root.typed !== ""
+        spacing: Style.space(2)
+
+        Repeater {
+          model: root.vertical ? root.render(root.typed).split("\n") : []
+
+          Text {
+            required property var modelData
+            textFormat: Text.PlainText
+            text: modelData
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            font.bold: true
+          }
         }
       }
     }
@@ -255,20 +316,20 @@ Column {
   }
 
   Rectangle {
-    visible: root.typedPreset !== ""
+    visible: root.typedInRing
     width: parent.width
-    height: builtIn.implicitHeight + Style.space(8) * 2
+    height: inListNotice.implicitHeight + Style.space(8) * 2
     radius: Style.cornerRadius
     color: Util.alpha(Commons.Color.accent, 0.12)
     border.width: Style.spacing.hairline
     border.color: Util.alpha(Commons.Color.accent, 0.60)
 
     Text {
-      id: builtIn
+      id: inListNotice
       x: Style.space(12)
       y: Style.space(8)
       width: parent.width - Style.space(24)
-      text: root.clickHint("settings.clockFormatBuiltIn")
+      text: root.clickHint("settings.clockFormatInList")
       color: root.foreground
       font.family: root.fontFamily
       font.pixelSize: Style.font.caption
@@ -276,69 +337,21 @@ Column {
     }
   }
 
-  Row {
+  Local.ClockFormatList {
     width: parent.width
-    spacing: Style.space(8)
-
-    Local.KeyCap {
-      id: formatKey
-      visible: root.formatButton !== ""
-      foreground: root.foreground
-      fontFamily: root.fontFamily
-      text: root.formatButton !== "" ? root.tr("bar.click." + root.formatButton) : ""
-    }
-
-    // Spaces inside a format do not break, so a line only wraps between two
-    // formats.
-    Text {
-      visible: !root.vertical
-      width: parent.width - (formatKey.visible ? formatKey.width + parent.spacing : 0)
-      textFormat: Text.PlainText
-      text: root.ring.map(function(format) { return root.render(format).replace(/ /g, " ") }).join("  ›  ")
-      color: root.faint
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.caption
-      wrapMode: Text.WordWrap
-    }
-
-    // On a vertical bar, each format as the small stack the bar draws.
-    Flow {
-      visible: root.vertical
-      width: parent.width - (formatKey.visible ? formatKey.width + parent.spacing : 0)
-      spacing: Style.space(6)
-
-      Repeater {
-        model: root.vertical ? root.ring : []
-
-        Rectangle {
-          id: chip
-          required property var modelData
-          width: Math.max(Style.space(36), chipLines.implicitWidth + Style.space(6) * 2)
-          height: chipLines.implicitHeight + Style.space(4) * 2
-          radius: Style.cornerRadius
-          color: Util.alpha(root.foreground, 0.06)
-
-          Column {
-            id: chipLines
-            anchors.centerIn: parent
-
-            Repeater {
-              model: root.render(chip.modelData).split("\n")
-
-              Text {
-                required property var modelData
-                anchors.horizontalCenter: parent.horizontalCenter
-                textFormat: Text.PlainText
-                text: modelData
-                color: root.faint
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.caption
-              }
-            }
-          }
-        }
-      }
-    }
+    foreground: root.foreground
+    fontFamily: root.fontFamily
+    language: root.language
+    vertical: root.vertical
+    formats: root.ring
+    currentFormat: root.clockFormat
+    formatButton: root.formatButton
+    canReset: root.canResetFormats
+    render: root.render
+    onSelected: function(format) { root.selectFormat(format) }
+    onRemoved: function(format) { root.removeFormat(format) }
+    onMoved: function(fromIndex, toIndex) { root.moveFormat(fromIndex, toIndex) }
+    onReset: root.resetFormats()
   }
 
   Gap {}
