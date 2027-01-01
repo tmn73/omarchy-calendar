@@ -158,7 +158,8 @@ Item {
       root.hexInvalid = true
       return false
     }
-    if (full === root.previewHex && root.colorSpec === full && !root.dirty) {
+    // Untouched text is not a choice: saving it would pin a theme colour or undo a reset.
+    if (full === root.previewHex && !root.dirty) {
       root.setHexText(full)
       if (closeOnValid) root.close(true)
       return true
@@ -698,7 +699,7 @@ Item {
               if (!activeFocus && root.opened && !root.suppressBlurCommit) {
                 var full = Model.normalizeHexColor(text, true)
                 if (full) {
-                  if (full !== root.previewHex || root.colorSpec !== full) {
+                  if (full !== root.previewHex) {
                     root.commitHexText(false)
                   } else {
                     root.setHexText(full)
