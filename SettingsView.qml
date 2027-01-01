@@ -34,6 +34,7 @@ Item {
   property bool reminders: true
   property bool reminderDetails: false
   property bool barVertical: false
+  property var clockFormats: []
   property string clockFormat: ""
   property string clockAltFormat: ""
   property string customFormat: ""
@@ -255,6 +256,7 @@ Item {
         reminders: root.reminders
         reminderDetails: root.reminderDetails
         vertical: root.barVertical
+        clockFormats: root.clockFormats
         clockFormat: root.clockFormat
         clockAltFormat: root.clockAltFormat
         customFormat: root.customFormat

@@ -350,9 +350,26 @@ function clockFormats(vertical) {
   return vertical ? VERTICAL_CLOCK_FORMATS.slice() : CLOCK_FORMATS.slice()
 }
 
+// The `formats` or `verticalFormats` list from shell.json: unique, cleaned
+// strings in order, blanks and other types dropped, or [] when not an array.
+function configuredClockFormats(list) {
+  if (!Array.isArray(list)) return []
+  var result = []
+  for (var i = 0; i < list.length; i++) {
+    if (typeof list[i] !== "string") continue
+    var format = cleanClockFormat(list[i])
+    if (format === "" || result.indexOf(format) !== -1) continue
+    result.push(format)
+  }
+  return result
+}
+
 // The label a bar shows before anything is set, and the one its alternate
-// slot starts on. Both are presets.
-function defaultClockFormat(vertical) {
+// slot starts on. Both are presets, though a format list in shell.json
+// overrides the first.
+function defaultClockFormat(vertical, configuredList) {
+  var explicit = configuredClockFormats(configuredList)
+  if (explicit.length > 0) return explicit[0]
   return vertical ? VERTICAL_CLOCK_FORMATS[0] : CLOCK_FORMATS[0]
 }
 
@@ -364,15 +381,12 @@ function defaultAltClockFormat(vertical) {
 // alternate and the current format when they are something else. The order
 // must not depend on which entry is current: cycling writes the result back
 // to shell.json, and a ring that reshuffled itself around the current value
-// would bounce between two entries instead of walking.
-function clockFormatRing(configured, configuredAlt, presets, custom) {
-  var ring = []
-  var candidates = (presets || []).concat([custom, configuredAlt, configured])
-  for (var i = 0; i < candidates.length; i++) {
-    var format = text(candidates[i])
-    if (format === "" || ring.indexOf(format) !== -1) continue
-    ring.push(format)
-  }
+// would bounce between two entries instead of walking. When `configuredList`
+// has entries from shell.json, the ring is only that list.
+function clockFormatRing(configured, configuredAlt, presets, custom, configuredList) {
+  var explicit = configuredClockFormats(configuredList)
+  if (explicit.length > 0) return explicit
+  var ring = configuredClockFormats((presets || []).concat([custom, configuredAlt, configured]))
   return ring.length > 0 ? ring : ["HH:mm"]
 }
 
@@ -380,7 +394,12 @@ function clockFormatRing(configured, configuredAlt, presets, custom) {
 // that is not in the ring) starts the walk at the top.
 function nextClockFormat(ring, current) {
   if (!ring || ring.length === 0) return ""
-  return ring[(ring.indexOf(text(current)) + 1) % ring.length]
+  var index = ring.indexOf(text(current))
+  if (index === -1) {
+    var cleaned = cleanClockFormat(current)
+    if (cleaned !== "") index = ring.indexOf(cleaned)
+  }
+  return ring[(index + 1) % ring.length]
 }
 
 // A typed format as it is stored: each line trimmed with its runs of spaces
@@ -402,27 +421,115 @@ function presetClockFormat(format, presets) {
   return ""
 }
 
-// What to store when the user's own clock format is set to `typed`:
-// { custom, format }, for the bar's custom key and its format key. The
-// custom format has a key of its own so the format button can walk away
-// from it and come back: cycling only ever rewrites the format key. A preset
-// is not kept as a custom format, since the ring already has it. Clearing
-// the field puts a bar that still shows the old custom format back on
-// `defaultFormat`.
-function customClockFormatValues(typed, previousCustom, currentFormat, presets, defaultFormat) {
+// What to store when the user adds `typed` to the current format ring.
+// Returns null when the cleaned input is empty or already in the ring.
+function addClockFormatValues(typed, ring) {
   var format = cleanClockFormat(typed)
-  var preset = presetClockFormat(format, presets)
-  if (preset !== "") return { custom: "", format: preset }
-  if (format !== "") return { custom: format, format: format }
-  var showsOld = text(currentFormat) === text(previousCustom)
-  return { custom: "", format: showsOld ? defaultFormat : text(currentFormat) }
+  var list = configuredClockFormats(ring)
+  if (format === "" || presetClockFormat(format, list) !== "") return null
+  return { formats: list.concat([format]), custom: undefined, format: format }
+}
+
+// What to store when the user removes `target` from the current format ring.
+// Keeps at least one entry, shifting `format` to a neighbour if the active
+// one is removed; returns null when `target` is missing or the only entry.
+function removeClockFormatValues(target, ring, currentFormat) {
+  var list = configuredClockFormats(ring)
+  var index = list.indexOf(cleanClockFormat(target))
+  if (index === -1 || list.length <= 1) return null
+  var next = list.slice(0, index).concat(list.slice(index + 1))
+  var cleanedCurrent = cleanClockFormat(currentFormat)
+  var active
+  if (cleanedCurrent === list[index] || text(currentFormat) === list[index])
+    active = next[Math.min(index, next.length - 1)]
+  else
+    active = cleanedCurrent !== "" && next.indexOf(cleanedCurrent) !== -1 ? cleanedCurrent : text(currentFormat)
+  return { formats: next, custom: undefined, format: active }
+}
+
+// What to store when the user restores the built-in clock formats.
+// Clears the stored list, custom and alternate entries, keeping `currentFormat`
+// when it matches a preset.
+function resetClockFormatsValues(currentFormat, presets, defaultFormat) {
+  var matched = presetClockFormat(currentFormat, presets)
+  var active = matched !== "" ? matched : text(defaultFormat)
+  return { formats: undefined, custom: undefined, alt: undefined, format: active }
+}
+
+// What to store when moving a clock format to a new index, or null for a
+// no-op or invalid index.
+function moveClockFormatValues(ring, fromIndex, toIndex, currentFormat) {
+  var list = configuredClockFormats(ring)
+  if (list.length <= 1) return null
+  if (typeof fromIndex !== "number" || Math.floor(fromIndex) !== fromIndex) return null
+  if (typeof toIndex !== "number" || Math.floor(toIndex) !== toIndex) return null
+  if (fromIndex < 0 || fromIndex >= list.length) return null
+  if (toIndex < 0 || toIndex >= list.length) return null
+  if (fromIndex === toIndex) return null
+  var next = list.slice()
+  var moved = next.splice(fromIndex, 1)[0]
+  next.splice(toIndex, 0, moved)
+  var cleanedCurrent = cleanClockFormat(currentFormat)
+  var active = cleanedCurrent !== "" && next.indexOf(cleanedCurrent) !== -1 ? cleanedCurrent : text(currentFormat)
+  return { formats: next, custom: undefined, format: active }
+}
+
+// Drop index and insertion bar anchor for a pointer over a wrapping Flow
+// of chip boxes, or null when there is nothing to reorder or `fromIndex`
+// is invalid.
+function clockFormatDropTarget(boxes, fromIndex, pointerX, pointerY) {
+  if (!Array.isArray(boxes) || boxes.length <= 1) return null
+  if (typeof fromIndex !== "number" || Math.floor(fromIndex) !== fromIndex) return null
+  if (fromIndex < 0 || fromIndex >= boxes.length) return null
+
+  var bestDy = Infinity
+  var rowStart = 0
+  var rowEnd = 0
+  var i = 0
+  while (i < boxes.length) {
+    var top = boxes[i].y
+    var bottom = top + boxes[i].height
+    var end = i
+    while (end + 1 < boxes.length && Math.abs(boxes[end + 1].y - top) <= 1) {
+      end++
+      bottom = Math.max(bottom, boxes[end].y + boxes[end].height)
+    }
+    var dy = 0
+    if (pointerY < top) dy = top - pointerY
+    else if (pointerY > bottom) dy = pointerY - bottom
+    if (dy < bestDy) {
+      bestDy = dy
+      rowStart = i
+      rowEnd = end
+    }
+    i = end + 1
+  }
+
+  var slot = rowEnd + 1
+  for (var j = rowStart; j <= rowEnd; j++) {
+    if (pointerX < boxes[j].x + boxes[j].width / 2) {
+      slot = j
+      break
+    }
+  }
+
+  var anchorIndex = slot <= rowEnd ? slot : rowEnd
+  var after = slot > rowEnd
+  var toIndex
+  if (slot === fromIndex || slot === fromIndex + 1) toIndex = fromIndex
+  else if (slot < fromIndex) toIndex = slot
+  else toIndex = slot - 1
+
+  return { toIndex: toIndex, anchorIndex: anchorIndex, after: after }
 }
 
 // The custom format to keep when the format button leaves `current`. A format
 // written by hand in shell.json, before there was a custom key, would be
 // lost on that click, so it becomes the custom format instead. One already
-// set, a preset or the alternate format is left alone.
-function adoptedCustomFormat(current, custom, alt, presets) {
+// set, a preset or the alternate format is left alone. When `configuredList`
+// has entries, `custom` stays unchanged.
+function adoptedCustomFormat(current, custom, alt, presets, configuredList) {
+  if (configuredClockFormats(configuredList).length > 0) return text(custom)
   if (text(custom) !== "") return text(custom)
   if (text(current) === "" || text(current) === text(alt)) return ""
   return presetClockFormat(current, presets) === "" ? text(current) : ""

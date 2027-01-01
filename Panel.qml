@@ -174,6 +174,7 @@ Panel {
   property var hiddenCalendars: []
   // Calendars the panel shows but the bar does not announce.
   property var quietCalendars: []
+  readonly property var configuredClockFormats: Model.configuredClockFormats(setting(barVertical ? "verticalFormats" : "formats", []))
 
   // ---- Writing. The sync lists the calendars the panel may change; with no
   //      list, quick add goes to Google Calendar in the browser instead,
@@ -396,7 +397,10 @@ Panel {
   function persistSettings(values) {
     var entry = { id: root.moduleName }
     for (var existing in root.settings) if (existing !== "id") entry[existing] = root.settings[existing]
-    for (var key in values) entry[key] = values[key]
+    for (var key in values) {
+      if (values[key] === undefined) delete entry[key]
+      else entry[key] = values[key]
+    }
 
     root.settings = entry
     if (root.hostWidget && "settings" in root.hostWidget) root.hostWidget.settings = entry
@@ -1201,7 +1205,8 @@ Panel {
                   reminders: root.setting("reminders", true) !== false
                   reminderDetails: root.setting("reminderDetails", false) === true
                   barVertical: root.barVertical
-                  clockFormat: String(root.setting(root.barVertical ? "verticalFormat" : "format", Model.defaultClockFormat(root.barVertical)))
+                  clockFormats: root.configuredClockFormats
+                  clockFormat: String(root.setting(root.barVertical ? "verticalFormat" : "format", Model.defaultClockFormat(root.barVertical, root.configuredClockFormats)))
                   clockAltFormat: String(root.setting(root.barVertical ? "verticalFormatAlt" : "formatAlt", Model.defaultAltClockFormat(root.barVertical)))
                   now: root.nowTick
                   customFormat: String(root.setting(root.barVertical ? "customVerticalFormat" : "customFormat", ""))

@@ -20,7 +20,13 @@ Item {
 
   visible: scrollable
 
-  HoverHandler { id: hover }
+  // Attached to the Flickable so it does not block hover or tooltips on
+  // controls inside.
+  HoverHandler {
+    id: hover
+    parent: root.flickable
+    enabled: root.scrollable
+  }
 
   Rectangle {
     visible: root.moreBelow

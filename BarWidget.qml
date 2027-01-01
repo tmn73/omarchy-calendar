@@ -27,13 +27,14 @@ BarWidget {
 
   readonly property string language: Strings.resolveLanguage(setting("language", "auto"), Qt.locale().name)
 
-  readonly property string configuredFormat: setting(vertical ? "verticalFormat" : "format", Model.defaultClockFormat(vertical))
+  readonly property var configuredFormats: Model.configuredClockFormats(setting(vertical ? "verticalFormats" : "formats", []))
+  readonly property string configuredFormat: setting(vertical ? "verticalFormat" : "format", Model.defaultClockFormat(vertical, configuredFormats))
   // A seconds format needs a tick every second; minute formats keep the cheap update.
   readonly property bool showsSeconds: Model.clockNeedsSeconds(configuredFormat)
   readonly property string configuredAltFormat: setting(vertical ? "verticalFormatAlt" : "formatAlt", Model.defaultAltClockFormat(vertical))
   // The user's own format, from Settings › Bar, one per orientation.
   readonly property string customFormat: setting(vertical ? "customVerticalFormat" : "customFormat", "")
-  readonly property var formatRing: Model.clockFormatRing(configuredFormat, configuredAltFormat, Model.clockFormats(vertical), customFormat)
+  readonly property var formatRing: Model.clockFormatRing(configuredFormat, configuredAltFormat, Model.clockFormats(vertical), customFormat, configuredFormats)
 
   // ---- Events. Read here, for the label, the reminders and the panel. The
   //      panel is only built when it is first opened, and shows the document
@@ -119,7 +120,7 @@ BarWidget {
     for (var key in root.settings) if (key !== "id") entry[key] = root.settings[key]
     entry[vertical ? "verticalFormat" : "format"] = next
     // A hand-written format would leave the ring with this click: keep it.
-    var custom = Model.adoptedCustomFormat(current, customFormat, configuredAltFormat, Model.clockFormats(vertical))
+    var custom = Model.adoptedCustomFormat(current, customFormat, configuredAltFormat, Model.clockFormats(vertical), configuredFormats)
     if (custom !== customFormat) entry[vertical ? "customVerticalFormat" : "customFormat"] = custom
 
     // Applied locally first so the label changes on the click itself; the
