@@ -24,9 +24,11 @@ Column {
   property var counts: ({})
   property bool showWorkingLocation: false
   property bool hideDeclined: false
+  property string activeColorCalendarId: ""
 
   signal calendarToggled(string calendarId)
   signal quietToggled(string calendarId)
+  signal colorPickerRequested(var calendar, var anchorItem)
   signal workingLocationToggled()
   signal hideDeclinedToggled()
 
@@ -140,8 +142,11 @@ Column {
       note: String(root.counts[modelData.id] || 0)
       shown: !Model.hasCalendar(root.hiddenCalendars, modelData.id)
       quiet: Model.hasCalendar(root.quietCalendars, modelData.id)
+      pickerOpen: root.activeColorCalendarId === modelData.id
+      colorTooltip: root.tr("settings.pickCalendarColor")
       onPanelToggled: root.calendarToggled(modelData.id)
       onBarToggled: root.quietToggled(modelData.id)
+      onColorClicked: function(anchorItem) { root.colorPickerRequested(modelData, anchorItem) }
     }
   }
 

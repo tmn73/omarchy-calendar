@@ -21,9 +21,12 @@ Item {
   // Bar off in Settings: kept in the panel, not announced by the bar.
   property bool quiet: false
   property int switchHeight: Style.space(18)
+  property bool pickerOpen: false
+  property string colorTooltip: ""
 
   signal panelToggled()
   signal barToggled()
+  signal colorClicked(var anchorItem)
 
   readonly property color muted: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.68)
   readonly property color faint: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.50)
@@ -32,26 +35,54 @@ Item {
   // Sized on the track, not on the switch: an interactive switch keeps room
   // around it for its hover ring, and counting that room made each row
   // taller than the other rows in Settings. The ring draws over the gap.
-  height: Math.max(name.implicitHeight, row.switchHeight) + Style.space(6)
+  height: Math.max(name.implicitHeight, row.switchHeight, swatchButton.height) + Style.space(6)
 
   Rectangle {
-    id: swatchDot
-    visible: row.swatch.a > 0
+    id: swatchButton
     anchors.left: parent.left
-    anchors.leftMargin: Style.space(4)
     anchors.verticalCenter: parent.verticalCenter
-    width: Style.space(7)
+    width: Style.space(20)
     height: width
-    radius: width / 2
-    color: row.shown ? row.swatch : "transparent"
-    border.width: Style.spacing.hairline
-    border.color: row.swatch
+    radius: Style.cornerRadius
+    color: row.pickerOpen
+      ? Style.selectedFillFor(row.foreground, Commons.Color.accent)
+      : swatchHover.hovered
+        ? Style.hoverFillFor(row.foreground, Commons.Color.accent)
+        : "transparent"
+
+    readonly property color dotColor: row.swatch.a > 0 ? row.swatch : row.foreground
+
+    Rectangle {
+      id: swatchDot
+      anchors.centerIn: parent
+      width: Style.space(10)
+      height: width
+      radius: width / 2
+      color: row.shown ? swatchButton.dotColor : "transparent"
+      border.width: row.shown ? Style.spacing.hairline : Style.space(1.5)
+      border.color: row.shown ? Util.alpha(row.foreground, 0.25) : swatchButton.dotColor
+    }
+
+    HoverHandler {
+      id: swatchHover
+      cursorShape: Qt.PointingHandCursor
+    }
+
+    TapHandler {
+      onTapped: row.colorClicked(swatchButton)
+    }
+
+    PanelToolTip {
+      visible: swatchHover.hovered && !row.pickerOpen && row.colorTooltip !== ""
+      text: row.colorTooltip
+      fontFamily: row.fontFamily
+    }
   }
 
   Text {
     id: name
-    anchors.left: swatchDot.visible ? swatchDot.right : parent.left
-    anchors.leftMargin: Style.space(swatchDot.visible ? 7 : 4)
+    anchors.left: swatchButton.right
+    anchors.leftMargin: Style.space(6)
     anchors.right: noteText.left
     anchors.rightMargin: Style.space(8)
     anchors.verticalCenter: parent.verticalCenter

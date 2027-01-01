@@ -131,8 +131,28 @@ Panel {
   //      feed and a shell script all look identical from here. The bar
   //      widget reads and watches the file, since it is always loaded; this
   //      panel shows the document it holds.
-  readonly property var eventDoc: (hostWidget && hostWidget.eventDoc) || null
+  readonly property var rawEventDoc: (hostWidget && hostWidget.eventDoc) || null
+  property var calendarColors: ({})
+  property string themeColorsRaw: ""
+  readonly property var themePalette: Model.themeColorPalette(root.themeColorsRaw, {
+    accent: root.hexOf(Commons.Color.accent),
+    urgent: root.hexOf(Commons.Color.urgent),
+    warning: root.hexOf(Commons.Color.warning),
+    muted: root.hexOf(Commons.Color.muted),
+    foreground: root.hexOf(Commons.Color.foreground),
+    background: root.hexOf(Commons.Color.background)
+  })
+  readonly property var eventDoc: Model.applyCalendarColors(root.rawEventDoc, root.calendarColors, root.themePalette)
   readonly property bool eventVersionMismatch: !!hostWidget && hostWidget.eventVersionMismatch === true
+
+  function hexOf(c) {
+    if (!c || c.a === undefined) return ""
+    var toHex = function(v) {
+      var n = Math.max(0, Math.min(255, Math.round(v * 255)))
+      return (n < 16 ? "0" : "") + n.toString(16)
+    }
+    return "#" + toHex(c.r) + toHex(c.g) + toHex(c.b)
+  }
   // Hiding happens here rather than in the sync, so toggling a calendar back
   // on is instant.
   readonly property var eventIndex: Model.indexEventsByDate(Model.visibleEvents(
@@ -268,7 +288,10 @@ Panel {
   // The settings page and the details column are a large part of the panel
   // and are not what it opens on, so each is built the first time it shows,
   // and stays after that.
-  onSettingsOpenChanged: if (settingsOpen) settingsLoader.active = true
+  onSettingsOpenChanged: {
+    if (settingsOpen) settingsLoader.active = true
+    else if (settingsLoader.item) settingsLoader.item.closePopover()
+  }
   // The details show when the inspector is open and the form is not. Watch
   // that exact condition: the form can close while the inspector stays open.
   readonly property bool detailsShowing: inspectorOpen && !formOpen
@@ -357,6 +380,7 @@ Panel {
 
   // ---- Settings.
   property bool settingsOpen: false
+  readonly property bool settingsPopoverOpen: root.settingsOpen && !!settingsLoader.item && settingsLoader.item.popoverOpen
   property bool setupCommandCopied: false
   // Its own flag: one "Copied" must not show on the other copy button.
   property bool writeSetupCommandCopied: false
@@ -388,6 +412,8 @@ Panel {
     if (!Model.sameList(root.hiddenCalendars, next)) root.hiddenCalendars = next
     var quiet = Model.calendarIdList(setting("quietCalendars", []))
     if (!Model.sameList(root.quietCalendars, quiet)) root.quietCalendars = quiet
+    var colors = Model.calendarColorMap(setting("calendarColors", {}))
+    if (!Model.sameColorMap(root.calendarColors, colors)) root.calendarColors = colors
   }
 
   // Applied locally first so the panel redraws on the click itself; the
@@ -416,6 +442,16 @@ Panel {
   function toggleQuietCalendar(calendarId) {
     root.quietCalendars = Model.toggleCalendarIn(root.quietCalendars, calendarId)
     persistSettings({ quietCalendars: root.quietCalendars })
+  }
+
+  function setCalendarColor(calendarId, spec, commit) {
+    var next = Model.setCalendarColor(root.calendarColors, calendarId, spec)
+    if (!Model.sameColorMap(root.calendarColors, next)) root.calendarColors = next
+    if (commit !== false) {
+      var persisted = Model.calendarColorMap(setting("calendarColors", ({})))
+      if (!Model.sameColorMap(persisted, next))
+        persistSettings({ calendarColors: Object.keys(next).length > 0 ? next : undefined })
+    }
   }
 
   function setWeekStart(day) {
@@ -495,6 +531,7 @@ Panel {
     // behind a closed popup for the next time it opens.
     progress.cancelEditing()
     if (root.formOpen) root.closeForm()
+    if (settingsLoader.item && settingsLoader.item.closePopover) settingsLoader.item.closePopover()
   }
 
   function toggle() {
@@ -599,6 +636,7 @@ Panel {
     // dropped from the keyboard.
     else if (root.pendingDelete !== null) root.pendingDelete = null
     else if (root.formOpen) root.closeForm()
+    else if (root.settingsOpen && settingsLoader.item && settingsLoader.item.closePopover()) return
     else if (root.detailsOpen && root.selectedItem) root.detailsOpen = false
     else if (root.selectedEventKey !== "") root.selectedEventKey = ""
     else if (root.settingsOpen) root.settingsOpen = false
@@ -925,6 +963,32 @@ Panel {
     }
   }
 
+  // Do not watch colors.toml directly: omarchy-theme-set replaces the theme
+  // directory via rm -rf + mv. Reload via Commons.Color signals instead.
+  FileView {
+    id: themeColorsFile
+    path: Commons.Color.currentThemePath + "/colors.toml"
+    watchChanges: false
+    printErrors: false
+    onLoaded: root.themeColorsRaw = text()
+    onLoadFailed: root.themeColorsRaw = ""
+  }
+
+  Timer {
+    id: themeReload
+    interval: 0
+    repeat: false
+    onTriggered: themeColorsFile.reload()
+  }
+
+  Connections {
+    target: Commons.Color
+    function onShellValuesChanged() { themeReload.restart() }
+    function onAccentChanged() { themeReload.restart() }
+    function onForegroundChanged() { themeReload.restart() }
+    function onBackgroundChanged() { themeReload.restart() }
+  }
+
   Timer {
     id: toastTimer
     interval: 5000
@@ -1013,12 +1077,12 @@ Panel {
       // read-only text (the description, focused to copy from) takes none.
       blocked: root.takesText(Window.activeFocusItem)
       onMoveRequested: function(dx, dy) {
-        if (!root.formOpen) root.moveSelectedDay(dx + dy * 7)
+        if (!root.formOpen && !root.settingsPopoverOpen) root.moveSelectedDay(dx + dy * 7)
       }
-      onActivateRequested: if (!root.formOpen) root.toggleDetails()
+      onActivateRequested: if (!root.formOpen && !root.settingsPopoverOpen) root.toggleDetails()
       onCloseRequested: root.backOut()
-      onTabRequested: function(direction) { root.switchPanel(direction) }
-      onTextKey: function(t) { if (!root.formOpen) root.handleTextKey(t) }
+      onTabRequested: function(direction) { if (!root.settingsPopoverOpen) root.switchPanel(direction) }
+      onTextKey: function(t) { if (!root.formOpen && !root.settingsPopoverOpen) root.handleTextKey(t) }
 
       // The focus target. It sees keys before the catcher, which reads j and
       // k as arrows; here they step through the day's items instead.
@@ -1026,7 +1090,7 @@ Panel {
         id: keyFocus
         focus: true
         Keys.onPressed: function(event) {
-          if (keyCatcher.blocked || root.formOpen) return
+          if (keyCatcher.blocked || root.formOpen || root.settingsPopoverOpen) return
           if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
           var t = root.shortcutTextOf(event)
           if (t === "j" || t === "k") root.stepItem(t === "j" ? 1 : -1)
@@ -1186,10 +1250,11 @@ Panel {
                   fontFamily: root.contentFontFamily
                   language: root.language
                   languageSetting: String(root.setting("language", "auto"))
-                  calendars: Model.calendarsInDocument(root.eventDoc)
+                  calendars: Model.calendarsWithColors(root.rawEventDoc, root.calendarColors, root.themePalette)
+                  themePalette: root.themePalette
                   hiddenCalendars: root.hiddenCalendars
                   quietCalendars: root.quietCalendars
-                  calendarCounts: Model.calendarEventCounts(root.eventDoc)
+                  calendarCounts: Model.calendarEventCounts(root.rawEventDoc)
                   layout: root.layout
                   showWorkingLocation: root.showWorkingLocation
                   hideDeclined: root.hideDeclined
@@ -1228,6 +1293,8 @@ Panel {
                   onEditingFinished: root.focusKeys()
                   onCalendarToggled: function(calendarId) { root.toggleCalendar(calendarId) }
                   onQuietToggled: function(calendarId) { root.toggleQuietCalendar(calendarId) }
+                  onCalendarColorPicked: function(calendarId, spec, commit) { root.setCalendarColor(calendarId, spec, commit) }
+                  onCalendarColorReset: function(calendarId) { root.setCalendarColor(calendarId, "", true) }
                   onWorkingLocationToggled: root.persistSettings({ showWorkingLocation: !root.showWorkingLocation })
                   onHideDeclinedToggled: root.persistSettings({ hideDeclined: !root.hideDeclined })
                   onWeekStartToggled: root.toggleWeekStart()
